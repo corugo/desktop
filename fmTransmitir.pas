@@ -3290,11 +3290,8 @@ end;
 {
   Abre um item da liturgia.
 
-  Reaproveita lit_modItem_textoClick, o mesmo handler do clique do operador,
-  para que a API não tenha uma segunda versão da lógica que possa divergir.
-  Esse handler descobre o item pelo nome do painel e escolhe a variante pelo
-  Tag do componente clicado, então aqui o Tag é ajustado e devolvido ao valor
-  original em seguida.
+  Reaproveita executaItemLiturgia, o mesmo corpo do clique do operador, para
+  que a API não tenha uma segunda versão da lógica que possa divergir.
 }
 procedure TfTransmitir.v2LiturgyAbre(ARequestInfo: TIdHTTPRequestInfo;
   AResponseInfo: TIdHTTPResponseInfo; const acao: string);
@@ -3369,13 +3366,10 @@ begin
 
       achou := True;
 
-      tagOriginal := TComponent(alvo).Tag;
-      try
-        TComponent(alvo).Tag := marca;
-        fmIndex.lit_modItem_textoClick(alvo);
-      finally
-        TComponent(alvo).Tag := tagOriginal;
-      end;
+      //Chama a rotina direto. Antes era preciso FABRICAR UM SENDER: achar
+      //o painel do item, guardar o Tag dele, trocar pelo da variante,
+      //chamar o handler de clique e repor o valor original.
+      fmIndex.executaItemLiturgia(chave, marca);
     end, TIMEOUT_COMANDO) then
   begin
     respondeV2Ocupado(AResponseInfo, acao);
