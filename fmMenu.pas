@@ -2047,6 +2047,11 @@ type
     //A que item da liturgia este componente pertence. Ver o corpo: sobe a
     //cadeia de pais, em vez de adivinhar pelo tipo do Sender.
     function identDoComponenteLiturgia(c: TObject): string;
+
+    //Reserva, na linha do item, o espaço da tag de modo. Ver o corpo: a
+    //conta tem de ser refeita a cada redimensionamento.
+    procedure ajustaLarguraDoSubtitulo(painel: TWinControl);
+    procedure lit_modItem_textoResize(Sender: TObject);
     procedure bsSkinButton34Click(Sender: TObject);
     procedure bsRibbon1Buttons5Click(Sender: TObject);
     procedure bsRibbon1Buttons0Click(Sender: TObject);
@@ -6918,6 +6923,9 @@ begin
                                              item + '_modoico'));
     imgModo.OnClick := lit_modItem_modoico.OnClick;
 
+    //Na montagem e a cada redimensionamento: ver ajustaLarguraDoSubtitulo.
+    panel2.OnResize := lit_modItem_textoResize;
+
     //O indice entra na condicao, e nao so o MostraTagDoModo: as duas
     //rotinas tem de concordar sobre quais modos tem desenho, e se um dia
     //discordarem o item fica SEM tag em vez de com um quadrado vazio ao
@@ -6937,6 +6945,10 @@ begin
     end
     else
       imgModo.Visible := False;
+
+    //Depois de a visibilidade estar decidida: e ela que diz se ha
+    //espaco a reservar.
+    ajustaLarguraDoSubtitulo(panel2);
     slabel := TbsSkinStdLabel(CopyComponent(lit_modItem_titulo,panel2,item+'_titulo'));
     slabel.OnClick := lit_modItem_titulo.OnClick;
     slabel.Caption := lerParam(item, 'item', '', arq_liturgia);
@@ -9020,6 +9032,70 @@ begin
 
   if (ctrl <> nil) and (lbLiturgia.Items.IndexOf(ctrl.Name) >= 0) then
     Result := ctrl.Name;
+end;
+
+//Reserva o espaço da TAG DE MODO na linha do item.
+//
+//O subtítulo é alLeft+AutoSize para a tag colar nele em vez de ficar na
+//ponta da linha. O preço disso é que texto comprido empurra a tag para
+//fora da largura do painel, e ela SOME SEM AVISO -- com o nome do hino e
+//o álbum juntos, numa janela estreita, isso é alcançável em item normal.
+//
+//A largura muda com a janela, então a conta é refeita no OnResize do
+//painel do texto, e não só na montagem da lista: a lista NÃO é remontada
+//quando a janela muda de tamanho, só realinhada.
+procedure TfmIndex.ajustaLarguraDoSubtitulo(painel: TWinControl);
+const
+  LARG_MIN_SUBTITULO = 40;
+var
+  ident: string;
+  lbl: TComponent;
+  marca: TComponent;
+  reserva, maximo: Integer;
+begin
+  if (painel = nil) or (Length(painel.Name) <= Length('_texto')) then
+    Exit;
+
+  ident := Copy(painel.Name, 1, Length(painel.Name) - Length('_texto'));
+
+  lbl := FindComponent(ident + '_subtitulo');
+
+  if not (lbl is TbsSkinStdLabel) then
+    Exit;
+
+  reserva := 0;
+  marca := FindComponent(ident + '_modoico');
+
+  if (marca is TbsPngImageView) and TbsPngImageView(marca).Visible then
+    reserva := TbsPngImageView(marca).Width
+               + TbsPngImageView(marca).Margins.Left
+               + TbsPngImageView(marca).Margins.Right;
+
+  maximo := painel.ClientWidth - TbsSkinStdLabel(lbl).Left - reserva;
+
+  if (maximo < LARG_MIN_SUBTITULO) then
+    maximo := LARG_MIN_SUBTITULO;
+
+  if (TbsSkinStdLabel(lbl).Constraints.MaxWidth = maximo) then
+    Exit;
+
+  //Honrado mesmo com AutoSize: o CheckNewSize do TControl passa pelo
+  //DoCanResize, que aplica as Constraints (conferido no fonte da VCL).
+  TbsSkinStdLabel(lbl).Constraints.MaxWidth := maximo;
+
+  //MUDAR A RESTRICAO NAO FAZ O ROTULO RE-MEDIR. O AutoSize so recalcula
+  //quando algo que define o tamanho natural muda (texto, fonte), entao
+  //alargar a janela depois de ter estreitado deixaria o texto cortado na
+  //largura antiga -- medido na tela, nao suposto. Desligar e religar e o
+  //que dispara o AdjustSize, que e protected.
+  TbsSkinStdLabel(lbl).AutoSize := False;
+  TbsSkinStdLabel(lbl).AutoSize := True;
+end;
+
+procedure TfmIndex.lit_modItem_textoResize(Sender: TObject);
+begin
+  if (Sender is TWinControl) then
+    ajustaLarguraDoSubtitulo(TWinControl(Sender));
 end;
 
 procedure TfmIndex.lit_modItem_textoClick(Sender: TObject);
