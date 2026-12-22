@@ -91,6 +91,11 @@ type
     //mesma secao, senao E2169.
     FModosDoCombo: array of TAcaoItem;
 
+    //Para qual musica a lista do combo ja foi decidida. Ver
+    //atualizaOpcoesDeModo: o AfterScroll dispara a cada registro, entao sem
+    //isto cada tecla da busca incremental pagaria uma consulta.
+    FIdModoDecidido: Integer;
+
     procedure ajustaOpcoesArquivo;
 
     //O seletor de MODO DE ABERTURA. Os itens saem de NomeDaAcao, nunca do
@@ -147,15 +152,16 @@ begin
   fmIndex.abrirArquivo(urlSite.Text);
 end;
 
-//Na guia Avulsa só arquivo: a liturgia mora dentro do .llja, e a
-//sincronização copia para dentro do pacote o arquivo que o item aponta --
-//o que não existe para diretório. Um item de pasta ficaria preso a esta
-//máquina e daria "não encontrado" na outra, que é por isso que a exportação
-//de um dia normal já converte pasta em anotação. Aqui a opção nem aparece.
 //O ULTIMO modo que o seletor oferece. acLetra fica de fora: "Letra" nao e
 //um jeito de ABRIR a musica, e ja tem botao proprio na linha do item.
 const
   ULTIMO_MODO_OFERECIDO = acAudioPlayback;
+
+  //"A musica sera escolhida na hora" e "ainda nao decidi nada", para o
+  //cache do atualizaOpcoesDeModo. Nenhum dos dois pode colidir com ID de
+  //musica, que e sempre positivo.
+  ESCOLHE_NA_HORA = -1;
+  NADA_DECIDIDO = Low(Integer);
 
 procedure TfLiturgia.montaComboModo(comPlayback: Boolean);
 var
@@ -244,14 +250,25 @@ begin
   //oferece tudo: ali o modo quer dizer "quando eu escolher no culto, abre
   //assim".
   if opcHinosOpc1.Checked then
-    comPlayback := True
+    idMusica := ESCOLHE_NA_HORA
   else
-  begin
     //VarToStr porque KeyValue e Variant e pode vir Null, o que estouraria
     //na conversao direta para Integer.
     idMusica := StrToIntDef(VarToStr(dbLitHinoLista.KeyValue), 0);
-    comPlayback := fmIndex.musicaTemPlayback(idMusica);
-  end;
+
+  //MESMA MUSICA, MESMA LISTA. O AfterScroll do qrHinos dispara a cada
+  //movimento de registro -- inclusive na busca incremental do lookup,
+  //enquanto o operador digita --, e sem esta guarda cada tecla pagaria um
+  //round-trip no banco mais a reconstrucao do combo. E o mesmo "trabalho
+  //por registro" que o projeto ja teve de desfazer duas vezes.
+  if (idMusica = FIdModoDecidido) then
+    Exit;
+
+  FIdModoDecidido := idMusica;
+
+  if (idMusica = ESCOLHE_NA_HORA)
+    then comPlayback := True
+    else comPlayback := fmIndex.musicaTemPlayback(idMusica);
 
   montaComboModo(comPlayback);
 end;
@@ -266,6 +283,11 @@ begin
     atualizaOpcoesDeModo;
 end;
 
+//Na guia Avulsa só arquivo: a liturgia mora dentro do .llja, e a
+//sincronização copia para dentro do pacote o arquivo que o item aponta --
+//o que não existe para diretório. Um item de pasta ficaria preso a esta
+//máquina e daria "não encontrado" na outra, que é por isso que a exportação
+//de um dia normal já converte pasta em anotação. Aqui a opção nem aparece.
 procedure TfLiturgia.ajustaOpcoesArquivo;
 var
   avulsa: Boolean;
@@ -319,6 +341,7 @@ var
   subitem: string;
   param: string;
   modo: TAcaoItem;
+  gravouModo: Boolean;
   itens: array of TParamItem;
 
   procedure Add(const p, v: string);
@@ -350,6 +373,7 @@ begin
     Exit;
   end;
 
+  gravouModo := False;
   semana := fmIndex.loadCol.Strings.Values['LITURGIA:SEMANA'];
 
   if (Trim(id) = '') then
@@ -463,10 +487,13 @@ begin
 
     //Só grava quando NÃO é o padrão: assim o arquivo não ganha uma chave
     //'modo=1' em todo item de música, e o que já está gravado continua sem
-    //a chave, lido como slide cantado.
-    if (modo <> acSlideCantado)
-      then Add(CHAVE_MODO, IntToStr(TagDaAcao(modo)))
-      else fmIndex.apagaParam(id, CHAVE_MODO, fmIndex.arq_liturgia);
+    //a chave, lido como slide cantado. Quem a apaga, quando ela sobra, é o
+    //bloco único depois do gravaParamLote.
+    if (modo <> acSlideCantado) then
+    begin
+      Add(CHAVE_MODO, IntToStr(TagDaAcao(modo)));
+      gravouModo := True;
+    end;
 
     if opcHinosOpc1.Checked then
     begin
@@ -495,6 +522,23 @@ begin
   end;
 
   fmIndex.gravaParamLote(fmIndex.arq_liturgia, itens);
+
+  //A CHAVE 'modo' só vale para música que NÃO abre no padrão, e o
+  //gravaParamLote escreve apenas o que recebe -- então voltar ao padrão,
+  //ou trocar o tipo do item para um que não é música, deixaria a chave
+  //antiga para trás. Ela não teria sintoma visível (o MostraTagDoModo
+  //filtra por tipo), mas viajaria para sempre no .llja e no liturgia.json,
+  //e o item retomaria um modo que o usuário não escolheu se um dia voltasse
+  //a ser música.
+  //
+  //SÓ QUANDO ELA EXISTE, e este é o ponto: o apagaParam lê e regrava o
+  //arquivo inteiro, e é um dos dois ganchos de sincronização da Avulsa --
+  //chamá-lo à toa custaria uma regravação do .llja em cada item de música
+  //salvo no padrão, que é o caso mais comum. E DEPOIS do lote, para que o
+  //arquivo nunca fique com a seção pela metade.
+  if (not gravouModo)
+     and (fmIndex.lerParam(id, CHAVE_MODO, '', fmIndex.arq_liturgia) <> '') then
+    fmIndex.apagaParam(id, CHAVE_MODO, fmIndex.arq_liturgia);
 
   try
     fmIndex.gravaLog('btAddClick: salvando item ' + id + ' tipo=' + tipo);
@@ -646,6 +690,10 @@ begin
     btAdd.ImageIndex := 2;
     btDel.Visible := True;
   end;
+
+  //O FORM E PERSISTENTE (AppCreateForm), entao o cache da decisao anterior
+  //sobreviveria para o proximo item. Zera antes de qualquer coisa.
+  FIdModoDecidido := NADA_DECIDIDO;
 
   //Os itens do seletor de modo saem de NomeDaAcao, nunca do .dfm. Antes do
   //bloco abaixo, que ja escolhe um deles.

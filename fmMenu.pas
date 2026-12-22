@@ -2043,6 +2043,10 @@ type
     procedure lit_modItem_checkbClick(Sender: TObject);
     procedure lit_modItem_bteditClick(Sender: TObject);
     procedure lit_modItem_textoClick(Sender: TObject);
+
+    //A que item da liturgia este componente pertence. Ver o corpo: sobe a
+    //cadeia de pais, em vez de adivinhar pelo tipo do Sender.
+    function identDoComponenteLiturgia(c: TObject): string;
     procedure bsSkinButton34Click(Sender: TObject);
     procedure bsRibbon1Buttons5Click(Sender: TObject);
     procedure bsRibbon1Buttons0Click(Sender: TObject);
@@ -2273,6 +2277,9 @@ type
     //que uma tag é desenhada e liberada no FormDestroy. Ver marcasModo.
     FMarcasModo: TbsPngImageList;
 
+    //A montagem das marcas falhou nesta sessão? Ver marcasModo.
+    FMarcasModoFalhou: Boolean;
+
     //Os componentes-modelo do item de liturgia já serializados, um
     //TMemoryStream por nome de modelo. Ver fluxoDoModelo.
     FModelosClonados: TStringList;
@@ -2427,15 +2434,17 @@ type
 
     externo: Boolean;
 
-    //Suporte a arquivos .opus (add-on do BASS)
     //A musica do acervo tem playback? Publica porque quem pergunta e a
     //janela de item (fmLiturgia), ao validar o modo de abertura, e private
     //no Delphi so alcanca a mesma unit.
     //
-    //Uma regra num lugar so, e ZERO alteracao no SELECT compartilhado do
-    //qrHinos, que nao tem a coluna.
+    //Uma regra num lugar so -- o carregaItemLiturgia tinha uma copia dela,
+    //palavra por palavra, e passou a chamar o envelope abaixo. E ZERO
+    //alteracao no SELECT compartilhado do qrHinos, que nao tem a coluna.
     function musicaTemPlayback(id: Integer): Boolean;
+    function musicaDoItemTemPlayback(const item: string): Boolean;
 
+    //Suporte a arquivos .opus (add-on do BASS)
     procedure carregaPluginsBass;
     function audioComAlternativaMp3(const caminho: string): string;
     function audioSuportadoPeloBass(const url: string): Boolean;
@@ -6467,6 +6476,22 @@ end;
 //dentro do carregaItemLiturgia. Numa montagem de lista ele agora acontece
 //uma vez (agendadosLidosNestaCarga); fora de uma montagem continua relendo,
 //porque o XML pode ter mudado pela aba de itens agendados.
+//A musica DESTE ITEM da liturgia tem playback?
+//
+//Envelope por nome de item, porque o item guarda a musica como TEXTO ('-1'
+//quando ela sera escolhida na hora). Existe para que a decisao more num
+//lugar so: o carregaItemLiturgia tinha uma copia dela, palavra por palavra.
+function TfmIndex.musicaDoItemTemPlayback(const item: string): Boolean;
+var
+  musica: string;
+begin
+  musica := lerParam(item, 'musica', '0', arq_liturgia);
+
+  if (musica = '-1')
+    then Result := True
+    else Result := musicaTemPlayback(StrToIntDef('0' + musica, 0));
+end;
+
 function TfmIndex.musicaTemPlayback(id: Integer): Boolean;
 begin
   //id <= 0 e "a musica sera escolhida na hora": nao ha o que conferir, e
@@ -6575,7 +6600,8 @@ const
   MARCA_AUDIO_PB_ESCURA_IDX  = 6;
   MARCA_AUDIO_PB_CLARA_IDX   = 7;
 
-//As QUATRO MARCAS da tag de modo, em lista de imagens própria de 34x16.
+//As QUATRO MARCAS da tag de modo -- cada uma em duas versões de cor, oito
+//imagens ao todo --, em lista de imagens própria de 34x16.
 //
 //A tag é SÓ O ÍCONE, sem texto, então cada marca tem de dizer as duas
 //coisas sozinha -- o suporte e a variante de áudio. Por isso são
@@ -6691,27 +6717,38 @@ begin
   if Assigned(FMarcasModo) then
     Exit(FMarcasModo);
 
-  //Só publica o campo com a lista PRONTA: se um acrescenta levantasse, o
-  //campo ficaria não-nil com meia lista dentro e o Exit acima devolveria
-  //isso pelo resto da sessão -- e aí a tag sairia vazia, calada, que é o
-  //modo de falha que esta rotina existe para evitar.
+  Result := nil;
+
+  //Já tentou e falhou nesta sessão: não insiste. A tag é DECORAÇÃO, e sem
+  //esta guarda uma falha aqui subiria pelo carregaItemLiturgia e derrubaria
+  //a montagem do dia inteiro, não só a tag.
+  if FMarcasModoFalhou then
+    Exit;
+
   lista := TbsPngImageList.Create(Self);
+  try
+    //ANTES de acrescentar: o InsertBitmap usa o Width/Height da lista, e o
+    //DoDraw desenha no retângulo dela.
+    lista.Width := LARG;
+    lista.Height := ALT;
 
-  //ANTES de acrescentar: o InsertBitmap usa o Width/Height da lista, e o
-  //DoDraw desenha no retângulo dela.
-  lista.Width := LARG;
-  lista.Height := ALT;
+    //A ORDEM AQUI é o que define as constantes MARCA_*_IDX acima.
+    acrescenta(lista, SLIDE_PB_ESCURA);
+    acrescenta(lista, SLIDE_PB_CLARA);
+    acrescenta(lista, SLIDE_SA_ESCURA);
+    acrescenta(lista, SLIDE_SA_CLARA);
+    acrescenta(lista, AUDIO_CAN_ESCURA);
+    acrescenta(lista, AUDIO_CAN_CLARA);
+    acrescenta(lista, AUDIO_PB_ESCURA);
+    acrescenta(lista, AUDIO_PB_CLARA);
+  except
+    FMarcasModoFalhou := True;
+    lista.Free;
+    Exit;
+  end;
 
-  //A ORDEM AQUI é o que define as constantes MARCA_*_IDX acima.
-  acrescenta(lista, SLIDE_PB_ESCURA);
-  acrescenta(lista, SLIDE_PB_CLARA);
-  acrescenta(lista, SLIDE_SA_ESCURA);
-  acrescenta(lista, SLIDE_SA_CLARA);
-  acrescenta(lista, AUDIO_CAN_ESCURA);
-  acrescenta(lista, AUDIO_CAN_CLARA);
-  acrescenta(lista, AUDIO_PB_ESCURA);
-  acrescenta(lista, AUDIO_PB_CLARA);
-
+  //PUBLICA SÓ COM A LISTA PRONTA: publicar antes deixaria meia lista no
+  //cache pelo resto da sessão, com o quadrado vazio e calado.
   FMarcasModo := lista;
   Result := lista;
 end;
@@ -6764,7 +6801,7 @@ end;
 //Item sem tag não tem o componente, e aí o FindComponent devolve nil.
 procedure TfmIndex.atualizaMarcasDeModo;
 var
-  i: Integer;
+  i, indice: Integer;
   img: TComponent;
   modo: TAcaoItem;
 begin
@@ -6776,7 +6813,15 @@ begin
     begin
       modo := ModoDoParam(lerParam(Trim(lbLiturgia.Items[i]), CHAVE_MODO, '',
                                    arq_liturgia));
-      TbsPngImageView(img).ImageIndex := indiceMarcaModo(modo);
+      indice := indiceMarcaModo(modo);
+
+      //A MESMA guarda dupla da criacao, e nao por simetria: sem conferir o
+      //indice, marca que nao existe deixaria o componente VISIVEL com
+      //ImageIndex -1 -- o vao de 34px vazio ao lado do nome, que e
+      //exatamente a falha calada que o caminho da criacao evita.
+      if (indice < 0)
+        then TbsPngImageView(img).Visible := False
+        else TbsPngImageView(img).ImageIndex := indice;
     end;
   end;
 end;
@@ -6958,23 +7003,9 @@ begin
       then imgIcone.ImageIndex := 45
     else imgIcone.ImageIndex := 60;
 
-    //Lia o lerParam(item, 'musica') DUAS vezes na mesma decisao;
-    //agora e uma leitura, guardada aqui.
-    musica := lerParam(item, 'musica', '0', arq_liturgia);
-
-    if (musica = '-1')
-      then pb := true
-    else
-    begin
-      DM.qrMUSICA.Close;
-      DM.qrMUSICA.ParamByName('ID').Value := StrToInt('0' + musica);
-      DM.qrMUSICA.Open;
-      if DM.qrMUSICA.RecordCount <= 0
-        then pb := true
-      else if (DM.qrMUSICA.FieldByName('URL_INSTRUMENTAL').AsString <> '')
-        then pb := True
-        else pb := False;
-    end;
+    //A MESMA regra que a janela de item usa para oferecer, ou nao, os
+    //modos de playback. Era reimplementada aqui, palavra por palavra.
+    pb := musicaDoItemTemPlayback(item);
 
     for i := 1 to 6 do
       imgMus[i] := nil;
@@ -8966,6 +8997,31 @@ begin
     marcado);
 end;
 
+//A que item da liturgia este componente pertence.
+//
+//SOBE A CADEIA DE PAIS ate o filho direto do sbLiturgia, em vez de recortar
+//o Name pelo sufixo: o IDENT DE UM ITEM TEM UNDERSCORE DENTRO
+//(item_20261127083000123_d4_i2), entao cortar pelo ultimo '_' devolveria
+//lixo. A conferencia contra o lbLiturgia descarta os componentes-modelo,
+//que tambem sao filhos do sbLiturgia.
+function TfmIndex.identDoComponenteLiturgia(c: TObject): string;
+var
+  ctrl: TControl;
+begin
+  Result := '';
+
+  if not (c is TControl) then
+    Exit;
+
+  ctrl := TControl(c);
+
+  while (ctrl <> nil) and (ctrl.Parent <> sbLiturgia) do
+    ctrl := ctrl.Parent;
+
+  if (ctrl <> nil) and (lbLiturgia.Items.IndexOf(ctrl.Name) >= 0) then
+    Result := ctrl.Name;
+end;
+
 procedure TfmIndex.lit_modItem_textoClick(Sender: TObject);
 var
   Panel: TPanel;
@@ -8973,10 +9029,21 @@ var
   id,tag: Integer;
   txt:string;
 begin
-  if Sender is TbsSkinStdLabel
-    then Panel := TPanel(TPanel(Sender).Parent.Parent)
-    else Panel := TPanel(TPanel(Sender).Parent);
-  item := Panel.Name;
+  //NAO adivinha o painel pelo TIPO do Sender. A versao anterior fazia
+  //"rotulo? dois niveis acima : um nivel acima", e isso so valia enquanto
+  //TODO componente clicavel era filho DIRETO do painel do item. A tag de
+  //modo mora dentro do _texto, como o subtitulo, entao com a regra antiga o
+  //clique nela resolvia o painel errado -- item vinha '<id>_texto', nenhum
+  //ramo abaixo casava, e O CLIQUE NAO FAZIA NADA, em silencio.
+  item := identDoComponenteLiturgia(Sender);
+
+  if (item = '') then
+    Exit;
+
+  Panel := TPanel(FindComponent(item));
+
+  if (Panel = nil) then
+    Exit;
   if (lerParam(item, 'tipo', '', arq_liturgia) = 'categoria') then
   begin
     DM.ColorDialog.Color := Panel.Color;
