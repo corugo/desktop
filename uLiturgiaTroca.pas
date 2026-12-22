@@ -230,10 +230,11 @@ function comSufixoAvulso(const ident: string): string;
 function TagDaAcao(a: TAcaoItem): Integer;
 function AcaoDoTag(tag: Integer): TAcaoItem;
 function NomeDaAcao(a: TAcaoItem): string;
-//O indice do icone de cada acao na DM.ico_24x24. Os seis valores sao os
-//mesmos que os lit_modItem_icomus1..6 do fmMenu.dfm ja usam -- conferidos
-//la, nao escolhidos aqui.
-function IconeDaAcao(a: TAcaoItem): Integer;
+//O DESENHO da tag nao mora aqui, e nem o indice dele: a tag nao usa a
+//DM.ico_24x24 (aquela lista desenha no tamanho nativo dela, porque o
+//TbsPngImageView nao redimensiona, e 24px e grande demais para a linha do
+//subtitulo). As marcas sao montadas em codigo, numa lista propria -- ver
+//marcasModo e indiceMarcaModo, no fmMenu.
 
 //Le a chave 'modo' da secao do item. Ausente, invalida OU acLetra devolvem
 //acSlideCantado, que e o padrao.
@@ -454,13 +455,6 @@ begin
     else Result := acSlideCantado;
 end;
 
-function IconeDaAcao(a: TAcaoItem): Integer;
-const
-  ICONES: array[TAcaoItem] of Integer = (76, 82, 77, 75, 35, 63);
-begin
-  Result := ICONES[a];
-end;
-
 function NomeDaAcao(a: TAcaoItem): string;
 begin
   Result := NOMES_ACOES[a];
@@ -486,7 +480,14 @@ begin
   //'musica' literal, como o resto da unit faz (ver normalizaMusica e o
   //tipoParaJson) -- aqui nao ha constante de tipo, e criar uma so para isto
   //deixaria metade dos pontos com o literal e metade com o nome.
-  Result := SameText(Trim(tipo), 'musica') and (modo <> acSlideCantado);
+  //acLetra fica de fora junto com o padrao, e nao por simetria: a tag diz
+  //COMO O ITEM ABRE, e "Letra" nao e um jeito de abrir (ver ModoDoParam,
+  //que a recusa). Sem esta condicao ela mostraria tag sem marca -- texto
+  //ao lado de um quadrado vazio, calado. Hoje o ModoDoParam nunca a
+  //devolve, entao isto e o contrato entre as duas rotinas, nao um caminho
+  //alcancavel: quem o mede e o tmodoab.
+  Result := SameText(Trim(tipo), 'musica') and
+            (modo <> acSlideCantado) and (modo <> acLetra);
 end;
 
 { ------------------------------------------------------------------- cores }

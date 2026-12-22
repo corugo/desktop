@@ -688,7 +688,6 @@ type
     lit_modItem_texto: TbsSkinPanel;
     lit_modItem_subtitulo: TbsSkinStdLabel;
     lit_modItem_modoico: TbsPngImageView;
-    lit_modItem_modotxt: TbsSkinStdLabel;
     lit_modItem_titulo: TbsSkinStdLabel;
     lit_modItem_btmove_img: TbsPngImageView;
     mmLiturgia: TbsSkinMemo;
@@ -2270,6 +2269,10 @@ type
     FLitCache: TCustomIniFile;
     FLitSelo: string;
 
+    //A lista de imagens das marcas da tag de modo. Criada na primeira vez
+    //que uma tag é desenhada e liberada no FormDestroy. Ver marcasModo.
+    FMarcasModo: TbsPngImageList;
+
     //Os componentes-modelo do item de liturgia já serializados, um
     //TMemoryStream por nome de modelo. Ver fluxoDoModelo.
     FModelosClonados: TStringList;
@@ -2378,6 +2381,12 @@ type
     //permite montar a lista sem o OnClick do checkbox gravar o arquivo.
     procedure pintaMarcacaoItemLiturgia(panel: TPanel;
       titulo, subtitulo: TbsSkinStdLabel; marcado: Boolean);
+
+    //A MARCA da tag de modo: lista de imagens própria, montada em código.
+    //Ver o corpo das duas.
+    function marcasModo: TbsPngImageList;
+    function indiceMarcaModo(a: TAcaoItem): Integer;
+    procedure atualizaMarcasDeModo;
 
     //Junta o realinhamento e a pintura da lista num só. Ver o corpo.
     procedure travaRedesenho(c: TWinControl);
@@ -2564,6 +2573,9 @@ begin
 
   //Libera o documento em cache da liturgia.
   invalidaCacheLiturgia;
+
+  //A lista das marcas da tag é nossa, criada em código (ver marcasModo).
+  FreeAndNil(FMarcasModo);
 
   //OwnsObjects, entao os TMemoryStream dos modelos vao com ela.
   FreeAndNil(FModelosClonados);
@@ -6542,6 +6554,233 @@ begin
   end;
 end;
 
+{ ------------------------------------- a marca da tag de modo do item }
+
+//Os índices das oito imagens na lista que o marcasModo monta. São a ORDEM
+//em que elas entram lá, e por isso ficam aqui, visíveis para as duas
+//rotinas: a ordem de inserção e estas constantes são a MESMA decisão, e
+//separá-las deixaria inverter uma sem a outra -- as marcas trocariam de
+//lugar sem erro de compilação.
+//
+//Duas versões de cada uma porque num TbsPngImageView A COR É DO PNG: o
+//desenho não segue o tema, então há a escura (para os temas claros) e a
+//clara (para os escuros).
+const
+  MARCA_SLIDE_PB_ESCURA_IDX  = 0;
+  MARCA_SLIDE_PB_CLARA_IDX   = 1;
+  MARCA_SLIDE_SA_ESCURA_IDX  = 2;
+  MARCA_SLIDE_SA_CLARA_IDX   = 3;
+  MARCA_AUDIO_CAN_ESCURA_IDX = 4;
+  MARCA_AUDIO_CAN_CLARA_IDX  = 5;
+  MARCA_AUDIO_PB_ESCURA_IDX  = 6;
+  MARCA_AUDIO_PB_CLARA_IDX   = 7;
+
+//As QUATRO MARCAS da tag de modo, em lista de imagens própria de 34x16.
+//
+//A tag é SÓ O ÍCONE, sem texto, então cada marca tem de dizer as duas
+//coisas sozinha -- o suporte e a variante de áudio. Por isso são
+//compostas, na linguagem que os ícones 76/77/82/75 da ico_24x24 já usam:
+//uma BASE (tira de filme = slide, nota = áudio) e um EMBLEMA ao lado
+//(plaquinha "PB" = playback, alto-falante riscado = sem áudio).
+//
+//POR QUE LISTA PRÓPRIA, e não a DM.ico_24x24 que a faixa de ações usa:
+//
+//  - o TbsPngImageView NÃO REDIMENSIONA. O retângulo de desenho sai do
+//    Width/Height da LISTA (conferido no fonte do componente:
+//    bspngimagelist.pas, TbsPngImageView.Paint e TbsPngImageList.DoDraw),
+//    então um ícone daquela lista sai com 24px de altura na linha do
+//    subtítulo -- era o que ficava grande demais na tag;
+//  - a DM.ico_16x16 não serve: as duas listas têm 109 imagens cada e são
+//    CONJUNTOS DIFERENTES, não o mesmo desenho em dois tamanhos;
+//  - e acrescentar imagem ao DM.ico_24x24 significaria a IDE reescrever o
+//    dmComponentes.dfm, que tem ~6,9 MB, por quatro PNG.
+//
+//Criando em código, o PngImages.Add passa pelo InsertBitmap e o Count
+//herdado do TCustomImageList -- que é o que o Paint consulta -- acompanha.
+//
+//Os PNG foram desenhados em 4x e reduzidos por filtro de caixa, porque o
+//GDI não suaviza borda nenhuma. As letras do "PB" são retângulos alinhados
+//à grade, então saem exatas em vez de borradas -- é isso que as deixa
+//legíveis em 5x7 pixels, onde fonte de verdade vira borrão. E elas são
+//BRANCAS, não vazadas: vazadas deixariam o fundo aparecer, e no tema
+//escuro o "PB" sairia escuro sobre azul, ilegível justamente onde precisa
+//ser lido.
+//
+//O azul da plaquinha e o vermelho do riscado são FIXOS, como nos ícones
+//originais: são as duas cores que a base não pode ter (ela segue o tema) e
+//que funcionam sobre fundo claro e escuro.
+function TfmIndex.marcasModo: TbsPngImageList;
+const
+  //34x16 RGBA. Em cada par, a escura vem antes -- ver as constantes acima.
+  SLIDE_PB_ESCURA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAAA80lEQVR4nO2VsQ3CMBBFX1AG' +
+    'YANSuc4IZAEooYMVGIEJWAE6KGEBGCG1q7ABG4BOOiMnMgGCkSh4kpUf/Ti++FsX+FMnMcZc' +
+    '6Yi1NiESqV4XQAkcgQ2wBlaeNwdmQAHknndnMNp2/qDzYZr0VJfW2pPqSvVFhupKDNVlzCLc' +
+    '/CjRDLSQaj+p+dl4V7tv85vRvEownubLZeFmMY/8NBDNU4wxxMYVEo3K2/7mbrT50QvJAou/' +
+    'E03+5nbnRMYVEjx43+BRNK6PFF6XXKqWw3tSvRRDtTS1zrH4w6fnRTN0z6vuy1CdiaE6D3VG' +
+    'PkDm/8y/hl/hBu4BbUO9joIzAAAAAElFTkSuQmCC';
+  SLIDE_PB_CLARA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAABA0lEQVR4nO2VzW3CQBCFPyPO' +
+    'o3SAS3AJcQPkCDfSAhWEVEALyY0ckwagBJdgOkDTQNAk48g2a/O3kTjwpJWf9bSe5307u3BH' +
+    'E4mqfnMhRCQhEob+nAMFsAbegTdgWdOegRmQA1lN+8NovLr4h7Zf02TgvBCRjfPS+c6G89IE' +
+    '50VME9X8KNGM3Ej5OWno6dNH471Pb0dzKoLxtD9uhdtmuvRhIJqjUFViozISDWVt+dur0adH' +
+    'N5IGip8TTXbmcmdERmUkuPH+A13RVO2b22bVX/4qIgtVXXuL5qq6AF6sXVX10Q++g/a9BoNa' +
+    'NFbgx6jzBxvOUxOcZ6GT8RoTNv9m7hpuBXsmX3UCIHqMnwAAAABJRU5ErkJggg==';
+  SLIDE_SA_ESCURA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAABVklEQVR4nO1VwU3DQBCcoBTg' +
+    'EsLnPvsx/5PwVQBUACkhFZBUQEqAClKCjXQF5LOfe7kEdwDaZBcdYJIQJYFHRjp5vL47zd3s' +
+    'roEzPmPgnHvDnkgpDXAgXOhzAiAof1G+1BE0BuUy9+AwIcuUUqO8Vd7JUN7KB+UibmdEomkk' +
+    'qv7MmkhUAFgAEBHBMzeRqJRDeebORAKYy/tQ101+edISwNMGEZWKKLKYrKkBvAK4jUQPAB4B' +
+    'XIvQYY81W+Gc+xaLRNtuVuyVm7iJRCLI7JrlOXJ0+LUddyrGRIzFspMKyW5llfiKj3Qwa8q+' +
+    '694A8XsfLHRtp/lTR6Irz9wepWriuhokEQ3Wo+qsN80B3ANoPHMwa0K26Uy5eNcoXyWUctv0' +
+    'R3jmqc7rspjsN9a86DyzVE1jDbLPmpFzrrLSUz7K+E62aN+4VDss9vxlTjjpvyYSFdbE/j3e' +
+    'AUr8ktE6DlTvAAAAAElFTkSuQmCC';
+  SLIDE_SA_CLARA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAABVElEQVR4nO1VwU3DQBCcoLxP' +
+    'LiG892P+J+GrAKgAUkIqIKmAlAAVpAQb6QrIZ/8uwboGQJvsogNMEqIk8MhIJ4/Xd6e5m901' +
+    'cMZnDFJKb9gTzrkBDoQLfU4ABOUvypc6gsagXOYeHCZk6ZxrlLfKOxnKW/mgXMTtjEg0jUTV' +
+    'n1kTiQoACwAiInjmJhKVcijP3JlIAHN5H+q6yS9PWgJ42iCiUhFFFpM1NYBXALeR6AHAI4Br' +
+    'ETrssWYrUkrfYpFo282KvXITN5FIBJldszxHjg6/tuNOxZiIsVh2UiHZrawSX/GRDmZN2Xfd' +
+    'GyB+74OFru00f+pIdOWZ26NUTVxXgySiwXpUnfWmOYB7AI1nDmZNyDadKRfvGuWrhFJum/4I' +
+    'zzzVeV0Wk/3GmhedZ5aqaaxB9lkzSilVVnrKRxnfyRbtG5dqh8Wev8wJJ/3XRKLCmti/xzs2' +
+    'ZIulZKlcVgAAAABJRU5ErkJggg==';
+  AUDIO_CAN_ESCURA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAAAsklEQVR4nO2VwQ3CMAxFHxV7' +
+    'UC5/DjZgBGADGIEJ6AYwAkxA5/AF2KAbgIKo1FallIMbDryjbSlPjhPDnzojOpB0B67Aysxy' +
+    'HEl61KTAWdJRUhpTpGQOXCStiSSyfV1PVSiKSG5mU2ADFB4SfUWemFkGBKETDoy/KTaz0JHM' +
+    'VUTSDFgCE+AGHDwO7BSRFAT2jdxiSJFyRnZEJvmQL7x/1KZIeJptvIv77Zq2YbWBuvFTPABF' +
+    'RylxDeUQJgAAAABJRU5ErkJggg==';
+  AUDIO_CAN_CLARA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAAApklEQVR4nO2T3QnCYAxFj8Xn' +
+    'rGDdpBs4go6gIziBbqAj6AR2E3WDchdQUiho8aeCzeeD5zEJ3ENI4M8HSLpIOkoq6Jmsw0wO' +
+    'HCTtJOUpRRomgG9nTiKRJXBqCSURKc1sDCyAqg+JriI1ZrYGXGhPoq8pIrKGN6EeOANGwBnY' +
+    'RgjciUhygU2rN40UaW5kRWKyN/3KzMpIEX/NRzyrf53Bq2O1oG38FFccEzWx0GzGjAAAAABJ' +
+    'RU5ErkJggg==';
+  AUDIO_PB_ESCURA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAAA+UlEQVR4nO2VzZUBURCFP3ME' +
+    'QATDpuIQAUt2yEBHYCYCMphZjiURiOOuWgRkwHl4jm7dPKb9LHy7d6req3uqblfDmyQlzmBm' +
+    'ayAG+pLmPFmIZwoMJDlhJ3w2/45zr2Ix65SuEeKJJI2LEuEpB+R8A12gtj+3gIQQTzxtJ861' +
+    '1iQ4HiJkLunLzAbA8FLy8eOucFpMXvyDQLQbR33vlcIJ6cgBSau8sWS1P92Nc/GDEDNrAD3n' +
+    'PWdk4JcbyCoeMpqtEDNzAn5Sd5xBH4bvyOhRBeOc0Wz3iJktgUrGvZWk6qXHi9gj/quJcuJR' +
+    '6Gb8j4jEZs0yq+78f3lJNmVoWYEqiuECAAAAAElFTkSuQmCC';
+  AUDIO_PB_CLARA =
+    'iVBORw0KGgoAAAANSUhEUgAAACIAAAAQCAYAAABz9a1kAAAA80lEQVR4nO2UQQ4BQRBFP7H+' +
+    '4QS4iROwZMcRzAlwAm7AkiUncBPjBORfgDTTmEmP6WFIJN6uU9VdP1W/C/iTA0knSTtJLXyY' +
+    'UpYQ3FkDGJIMXbn19vIxNxf7Ta+UR4glIDkrSoSl4pEzAdAH0IjOHQAxIZZw3Y2dG52Vd9xH' +
+    'yJbkWNIQwCgr+fFxUzgpJi1ehie8jqMZeaVwfDpyg+QxbSyu9ie78Sx+ExJ90YHxnjEygAVe' +
+    'wFXcZzQXIZKMgHnijjHo17AdmX6rYJgymssekXQAUHXcO5KsZT1exB6xvyZIiQe+m/EdEbHN' +
+    '6jIrye07BX6SM+SMXiCafEfeAAAAAElFTkSuQmCC';
+  LARG = 34;
+  ALT = 16;
+
+  procedure acrescenta(lista: TbsPngImageList; const b64: string);
+  var
+    fluxo: TBytesStream;
+  begin
+    fluxo := TBytesStream.Create(TNetEncoding.Base64.DecodeStringToBytes(b64));
+    try
+      TbsPngImageItem(lista.PngImages.Add).PngImage.LoadFromStream(fluxo);
+    finally
+      fluxo.Free;
+    end;
+  end;
+
+var
+  lista: TbsPngImageList;
+begin
+  if Assigned(FMarcasModo) then
+    Exit(FMarcasModo);
+
+  //Só publica o campo com a lista PRONTA: se um acrescenta levantasse, o
+  //campo ficaria não-nil com meia lista dentro e o Exit acima devolveria
+  //isso pelo resto da sessão -- e aí a tag sairia vazia, calada, que é o
+  //modo de falha que esta rotina existe para evitar.
+  lista := TbsPngImageList.Create(Self);
+
+  //ANTES de acrescentar: o InsertBitmap usa o Width/Height da lista, e o
+  //DoDraw desenha no retângulo dela.
+  lista.Width := LARG;
+  lista.Height := ALT;
+
+  //A ORDEM AQUI é o que define as constantes MARCA_*_IDX acima.
+  acrescenta(lista, SLIDE_PB_ESCURA);
+  acrescenta(lista, SLIDE_PB_CLARA);
+  acrescenta(lista, SLIDE_SA_ESCURA);
+  acrescenta(lista, SLIDE_SA_CLARA);
+  acrescenta(lista, AUDIO_CAN_ESCURA);
+  acrescenta(lista, AUDIO_CAN_CLARA);
+  acrescenta(lista, AUDIO_PB_ESCURA);
+  acrescenta(lista, AUDIO_PB_CLARA);
+
+  FMarcasModo := lista;
+  Result := lista;
+end;
+
+//Qual imagem da lista desenha o modo, no tema de agora. Devolve -1 para os
+//dois modos que não têm tag -- o padrão e a letra.
+//
+//A escolha da versão é pela COR DO TEXTO do skin, não pela do fundo, e de
+//propósito: a base da marca é desenhada nessa cor, igual ao subtítulo que
+//vem antes dela. De quebra, skin não carregado devolve preto, que é a
+//resposta certa para o visual claro que o programa tem por padrão.
+function TfmIndex.indiceMarcaModo(a: TAcaoItem): Integer;
+var
+  v: Longint;
+  lum: Integer;
+  clara: Boolean;
+begin
+  //TColor é $00BBGGRR: o VERMELHO está no byte BAIXO. Trocar a ordem faz a
+  //conta PARECER certa e dar o resultado invertido em cor saturada.
+  v := ColorToRGB(DM.bsSkinData1.SkinColors.cBtnText);
+  lum := ((v and $FF) * 30 + ((v shr 8) and $FF) * 59 +
+          ((v shr 16) and $FF) * 11) div 100;
+
+  //Texto claro = fundo escuro = marca clara.
+  clara := (lum >= 128);
+
+  case a of
+    acSlidePlayback: if clara then Result := MARCA_SLIDE_PB_CLARA_IDX
+                              else Result := MARCA_SLIDE_PB_ESCURA_IDX;
+    acSlideSemAudio: if clara then Result := MARCA_SLIDE_SA_CLARA_IDX
+                              else Result := MARCA_SLIDE_SA_ESCURA_IDX;
+    acAudioCantado:  if clara then Result := MARCA_AUDIO_CAN_CLARA_IDX
+                              else Result := MARCA_AUDIO_CAN_ESCURA_IDX;
+    acAudioPlayback: if clara then Result := MARCA_AUDIO_PB_CLARA_IDX
+                              else Result := MARCA_AUDIO_PB_ESCURA_IDX;
+    else Result := -1;
+  end;
+end;
+
+//Repõe a marca de cada tag já desenhada, depois de o tema mudar.
+//
+//Precisa existir porque A COR É DO PNG: trocando de um tema claro para um
+//escuro, as marcas desenhadas continuariam escuras sobre fundo escuro, ou
+//seja SUMIRIAM, até a lista ser redesenhada por outro motivo (trocar de
+//dia, acrescentar ou apagar item). O texto ao lado não tem esse problema:
+//o TbsSkinStdLabel lê a cor do skin na hora de pintar.
+//
+//Percorre o lbLiturgia, que guarda os identificadores do dia montado -- é
+//o idioma que o resto desta unit já usa para alcançar os painéis clonados.
+//Item sem tag não tem o componente, e aí o FindComponent devolve nil.
+procedure TfmIndex.atualizaMarcasDeModo;
+var
+  i: Integer;
+  img: TComponent;
+  modo: TAcaoItem;
+begin
+  for i := 0 to lbLiturgia.Items.Count - 1 do
+  begin
+    img := FindComponent(Trim(lbLiturgia.Items[i]) + '_modoico');
+
+    if (img is TbsPngImageView) and TbsPngImageView(img).Visible then
+    begin
+      modo := ModoDoParam(lerParam(Trim(lbLiturgia.Items[i]), CHAVE_MODO, '',
+                                   arq_liturgia));
+      TbsPngImageView(img).ImageIndex := indiceMarcaModo(modo);
+    end;
+  end;
+end;
+
 procedure TfmIndex.carregaItemLiturgia(item: string; ordem: integer);
 var
   i: integer;
@@ -6551,7 +6790,6 @@ var
   checkbox: TbsSkinCheckBox;
   slabel: TbsSkinStdLabel;
   imgModo: TbsPngImageView;
-  lblModo: TbsSkinStdLabel;
   pb: Boolean;
   musica: string;
 
@@ -6622,34 +6860,38 @@ begin
       else slabel.Caption := lerParam(item, 'subitem', '', arq_liturgia);
 
     //O MODO DE ABERTURA vem logo depois do subtitulo, e so quando NAO e o
-    //padrao -- senao toda linha de musica carregaria "Slide cantado" a toa.
+    //padrao -- senao toda linha de musica carregaria a marca do slide
+    //cantado a toa. O subtitulo acima e alLeft+AutoSize por causa disto:
+    //ele encolhe ao texto e a marca cola nele, em vez de ficar na ponta.
     //
-    //Sao DOIS controles e nao texto concatenado porque a tag leva o icone
-    //da acao, e o TbsSkinStdLabel e um TCustomLabel puro: nao desenha
-    //imagem nenhuma. Por isso tambem o subtitulo acima e alLeft+AutoSize --
-    //ele encolhe ao texto e a tag cola nele, em vez de ficar na ponta.
+    //A tag e SO O ICONE. Como icone sozinho nao se explica, o nome do modo
+    //vai na DICA -- mesma conclusao a que a faixa de acoes ja tinha
+    //chegado, que tambem e so icone.
     modo := ModoDoParam(lerParam(item, CHAVE_MODO, '', arq_liturgia));
 
     imgModo := TbsPngImageView(CopyComponent(lit_modItem_modoico, panel2,
                                              item + '_modoico'));
     imgModo.OnClick := lit_modItem_modoico.OnClick;
-    lblModo := TbsSkinStdLabel(CopyComponent(lit_modItem_modotxt, panel2,
-                                             item + '_modotxt'));
-    lblModo.OnClick := lit_modItem_modotxt.OnClick;
 
-    if MostraTagDoModo(tipo, modo) then
+    //O indice entra na condicao, e nao so o MostraTagDoModo: as duas
+    //rotinas tem de concordar sobre quais modos tem desenho, e se um dia
+    //discordarem o item fica SEM tag em vez de com um quadrado vazio ao
+    //lado do nome -- que seria a falha calada. Quem prende o contrato pelo
+    //outro lado e o tmodoab; o indice em si mora aqui e nao compila num
+    //console.
+    if MostraTagDoModo(tipo, modo) and (indiceMarcaModo(modo) >= 0) then
     begin
-      //O ImageIndex e atribuido AQUI, com a lista ja no lugar: no
-      //TbsPngImageView quem repinta e o SetImageIndex, e so quando o
-      //PngImageList nao e nil (secao 3 do CLAUDE.md).
-      imgModo.ImageIndex := IconeDaAcao(modo);
-      lblModo.Caption := NomeDaAcao(modo);
+      //A LISTA PRIMEIRO, e a ordem importa: PngImageList e escrita direta
+      //no campo (read FPngImageList write FPngImageList), sem setter e sem
+      //repintar; quem repinta e o SetImageIndex. Invertendo as duas, o
+      //indice seria aplicado enquanto a lista ainda e a do clone.
+      imgModo.PngImageList := marcasModo;
+      imgModo.ImageIndex := indiceMarcaModo(modo);
+      imgModo.Hint := NomeDaAcao(modo);
+      imgModo.ShowHint := True;
     end
     else
-    begin
       imgModo.Visible := False;
-      lblModo.Visible := False;
-    end;
     slabel := TbsSkinStdLabel(CopyComponent(lit_modItem_titulo,panel2,item+'_titulo'));
     slabel.OnClick := lit_modItem_titulo.OnClick;
     slabel.Caption := lerParam(item, 'item', '', arq_liturgia);
@@ -11808,6 +12050,11 @@ begin
     else btwsMaximized.ImageIndex := StrToInt('0'+layoutValue.Strings.Values['btMaximized']);
   btwsClose.ImageIndex := StrToInt('0'+layoutValue.Strings.Values['btClose']);
   btwsDownload.ImageIndex := StrToInt('0'+layoutValue.Strings.Values['btDownload']);
+
+  //As marcas da tag de modo são PNG, então a cor delas não acompanha o
+  //skin sozinha. No startup a liturgia ainda não foi montada e o laço não
+  //acha nada -- é o que torna seguro chamar daqui, que roda lá também.
+  atualizaMarcasDeModo;
 end;
 
 procedure TfmIndex.rbDirecaoClick(Sender: TObject);
