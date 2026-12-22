@@ -2369,6 +2369,14 @@ type
     procedure invalidaCacheLiturgia;
     function seloLiturgia: string;
 
+    //A anotação do dia, que mora DENTRO da liturgia (ver SECAO_ANOTACOES).
+    function anotacaoDoDia(dia: Integer): string;
+    procedure gravaAnotacaoDoDia(dia: Integer; const rtf: string);
+    function rtfDoEditorAnotacao: string;
+    procedure poeRtfNoEditorAnotacao(const rtf: string);
+    function caminhoAnotacaoAntiga(dia: Integer): string;
+    procedure migraAnotacaoAntiga(dia: Integer);
+
     //O subtítulo de um item agendado: o arquivo que a data dele resolve.
     function textoDoItemAgendado(const item: string): string;
 
@@ -6445,6 +6453,155 @@ end;
 //dentro do carregaItemLiturgia. Numa montagem de lista ele agora acontece
 //uma vez (agendadosLidosNestaCarga); fora de uma montagem continua relendo,
 //porque o XML pode ter mudado pela aba de itens agendados.
+{ --------------------------------------- a anotacao do dia, dentro do arquivo }
+
+//A anotacao de cada dia morava num arquivo proprio em dir_dados
+//(AnotacoesLiturgia_<dia>.rtf). O efeito pratico nao era desorganizacao, era
+//PERDA: exportar a liturgia ou montar um .llja levava os itens e deixava o
+//texto para tras -- e para quem monta o culto em casa e leva para a igreja,
+//que e a razao de o .llja existir, a anotacao e justamente a parte que
+//precisa chegar.
+//
+//Agora e secao do proprio arquivo de liturgia (SECAO_ANOTACOES), e por ser
+//secao comum ela entra de graca no cache de leitura, na conversao para JSON,
+//no exportar/importar, no .llja e na sincronizacao da Avulsa.
+function TfmIndex.anotacaoDoDia(dia: Integer): string;
+begin
+  Result := expandeTexto(lerParam(SECAO_ANOTACOES, IntToStr(dia), '',
+                                  arq_liturgia));
+end;
+
+procedure TfmIndex.gravaAnotacaoDoDia(dia: Integer; const rtf: string);
+begin
+  //NAO REGRAVA O QUE NAO MUDOU, e isto importa: o RichEdit1Exit dispara a
+  //cada saida de foco, e cada gravacao de liturgia dispara a conversao para
+  //JSON e a sincronizacao do pacote da Avulsa.
+  if (anotacaoDoDia(dia) = rtf) then
+    Exit;
+
+  if (Trim(rtf) = '')
+    then apagaParam(SECAO_ANOTACOES, IntToStr(dia), arq_liturgia)
+    else gravaParam(SECAO_ANOTACOES, IntToStr(dia), achataTexto(rtf),
+                    arq_liturgia);
+end;
+
+function TfmIndex.rtfDoEditorAnotacao: string;
+var
+  ms: TMemoryStream;
+  bytes: TBytes;
+begin
+  Result := '';
+
+  ms := TMemoryStream.Create;
+  try
+    //SaveToStream do RichEdit grava RTF cru pelo EM_STREAMOUT, sem passar
+    //por TEncoding nenhum -- e o mesmo que o SaveToFile fazia. O RTF e
+    //7-bit (o Riched20 escapa acento como \'xx), entao ler os bytes como
+    //ANSI devolve a string identica.
+    RichEdit1.Lines.SaveToStream(ms);
+
+    if (ms.Size > 0) then
+    begin
+      SetLength(bytes, ms.Size);
+      ms.Position := 0;
+      ms.ReadBuffer(bytes[0], ms.Size);
+      Result := TEncoding.ANSI.GetString(bytes);
+
+      //O EM_STREAMOUT GRAVA O TERMINADOR #0 DENTRO DO STREAM, e o ms.Size
+      //conta ele. Guardar esse #0 estragava o arquivo INTEIRO, e de um jeito
+      //calado: TStrings.SetTextStr para no primeiro #0 (o laço é
+      //"while P^ <> #0"), então tudo que vem depois da anotação desaparece ao
+      //ler o arquivo de volta. Medido no liturgia.json real: 65 seções viravam
+      //41, e as anotações dos dias 2 a 8 sumiam.
+      //
+      //Não há nada a preservar -- é terminador de buffer, não conteúdo. O
+      //achataTexto e o expandeTexto também o descartam, que é o que limpa o
+      //que já foi gravado antes desta correção.
+      Result := StringReplace(Result, #0, '', [rfReplaceAll]);
+    end;
+  finally
+    ms.Free;
+  end;
+
+  //EDITOR VAZIO AINDA PRODUZ RTF: sao ~200 bytes de cabecalho e nada
+  //dentro. Guardar isso poria um "notes" em todo dia que o operador apenas
+  //visitou.
+  if (Trim(RichEdit1.Text) = '') then
+    Result := '';
+end;
+
+procedure TfmIndex.poeRtfNoEditorAnotacao(const rtf: string);
+var
+  ms: TMemoryStream;
+  bytes: TBytes;
+begin
+  RichEdit1.Lines.Clear;
+
+  if (Trim(rtf) = '') then
+    Exit;
+
+  ms := TMemoryStream.Create;
+  try
+    bytes := TEncoding.ANSI.GetBytes(rtf);
+    ms.WriteBuffer(bytes[0], Length(bytes));
+    ms.Position := 0;
+    RichEdit1.Lines.LoadFromStream(ms);
+  finally
+    ms.Free;
+  end;
+end;
+
+function TfmIndex.caminhoAnotacaoAntiga(dia: Integer): string;
+begin
+  Result := dir_dados + 'AnotacoesLiturgia_' + IntToStr(dia) + '.rtf';
+end;
+
+//Importa o arquivo antigo na primeira abertura do dia.
+//
+//O .rtf e RENOMEADO para .rtf.migrado depois de a gravacao dar certo, e e ele
+//que serve de marca de "ja migrado": sem isso, limpar a anotacao na tela
+//faria a abertura seguinte importar o arquivo de novo e o texto apagado
+//voltaria. RENOMEAR E NAO APAGAR, porque o arquivo e do usuario.
+//
+//E A LITURGIA MANDA: anotacao ja gravada la nao e sobrescrita pelo arquivo
+//antigo.
+procedure TfmIndex.migraAnotacaoAntiga(dia: Integer);
+var
+  caminho, rtf: string;
+  sl: TStringList;
+begin
+  caminho := caminhoAnotacaoAntiga(dia);
+
+  if not FileExists(caminho) then
+    Exit;
+
+  try
+    if (anotacaoDoDia(dia) = '') then
+    begin
+      sl := TStringList.Create;
+      try
+        sl.LoadFromFile(caminho, TEncoding.ANSI);
+        rtf := sl.Text;
+      finally
+        sl.Free;
+      end;
+
+      //Arquivo de editor vazio e so cabecalho: nao vira anotacao.
+      if (Pos('{\rtf', rtf) = 1) then
+      begin
+        poeRtfNoEditorAnotacao(rtf);
+        gravaAnotacaoDoDia(dia, rtfDoEditorAnotacao);
+      end;
+    end;
+
+    RenameFile(caminho, caminho + '.migrado');
+  except
+    on E: Exception do
+      gravaLog('migraAnotacaoAntiga(' + IntToStr(dia) + '): ' +
+               E.ClassName + ' - ' + E.Message);
+  end;
+end;
+
 function TfmIndex.textoDoItemAgendado(const item: string): string;
 begin
   Result := '';
@@ -14518,9 +14675,13 @@ begin
   for i := PRIMEIRO_DIA to ULTIMO_DIA do
     TbsSkinSpeedButton(FindComponent('lcal_' + inttostr(i)) as TbsSkinSpeedButton).Down := (TbsSkinSpeedButton(FindComponent('lcal_' + inttostr(i)) as TbsSkinSpeedButton).Tag = dia_semana);
 
-  RichEdit1.Lines.Clear;
-  if FileExists(dir_dados+'AnotacoesLiturgia_'+IntToStr(dia_semana)+'.rtf') then
-    RichEdit1.Lines.LoadFromFile(dir_dados+'AnotacoesLiturgia_'+IntToStr(dia_semana)+'.rtf');
+  //A MIGRACAO VEM ANTES DA LEITURA: ao contrario, o dia apareceria em branco
+  //nesta abertura e certo so na seguinte.
+  //
+  //(O RichEdit1Exit do topo desta rotina FICA ONDE ESTA: ele salva ANTES de
+  //LITURGIA:SEMANA mudar, e inverter gravaria o texto de um dia no outro.)
+  migraAnotacaoAntiga(dia_semana);
+  poeRtfNoEditorAnotacao(anotacaoDoDia(dia_semana));
   RichEdit1.DefaultFont.Name := 'Tahoma';
   fcTxtI1.FontName := RichEdit1.DefaultFont.Name;
   seTxtITamanho1.Text := IntToStr(RichEdit1.DefaultFont.Size);
@@ -15115,8 +15276,18 @@ begin
 end;
 
 procedure TfmIndex.RichEdit1Exit(Sender: TObject);
+var
+  dia: Integer;
 begin
-  RichEdit1.Lines.SaveToFile(dir_dados+'AnotacoesLiturgia_'+loadCol.Strings.Values['LITURGIA:SEMANA']+'.rtf');
+  //A anotacao mora DENTRO da liturgia agora (ver anotacaoDoDia), e nao mais
+  //num arquivo por dia em dir_dados -- era isso que a fazia ficar para tras
+  //ao exportar a liturgia ou montar um .llja.
+  dia := StrToIntDef(loadCol.Strings.Values['LITURGIA:SEMANA'], 0);
+
+  if (dia < PRIMEIRO_DIA) or (dia > ULTIMO_DIA) then
+    Exit;
+
+  gravaAnotacaoDoDia(dia, rtfDoEditorAnotacao);
 end;
 
 procedure TfmIndex.mmBDKeyUp(Sender: TObject; var Key: Word;
@@ -18140,6 +18311,14 @@ begin
     Exit;
   end;
 
+  //Antes de escolher a pasta, e so quando ha Avulsa para deixar para tras.
+  if avulsaTemConteudo then
+    Application.MessageBox(PChar(
+      'As liturgias avulsas não serão exportadas!' + sLineBreak + sLineBreak +
+      'A liturgia da guia Avulsa fica guardada num arquivo .llja, e para ' +
+      'levá-la use o ''Exportar Dia'' na aba de liturgia.'),
+      TITULO, mb_ok + mb_iconexclamation);
+
   Application.MessageBox(
     'Selecione o diretório onde deverá ser salvo o arquivo ''liturgia.json''!',
     TITULO, mb_ok + mb_iconinformation);
@@ -18152,25 +18331,33 @@ begin
   destino := IncludeTrailingPathDelimiter(pasta) + 'liturgia.json';
 
   try
-    if FileExists(caminhoLiturgiaJson) then
-    begin
-      if not CopyFile(PChar(caminhoLiturgiaJson), PChar(destino), False) then
-        raise Exception.Create('Não foi possível gravar o arquivo exportado!');
-    end
-    else
-    begin
-      doc := abreIniLiturgia;
+    //UM caminho so, sempre pelo modelo de secoes. O abreIniLiturgia ja
+    //resolve a precedencia do JSON sobre o INI, e o UpdateFile do
+    //TLiturgiaArq grava JSON nos dois casos.
+    doc := abreIniLiturgia;
+    try
+      saida := TLiturgiaArq.criaPara(destino);
       try
-        saida := TLiturgiaArq.criaPara(destino);
-        try
-          saida.copiaDe(doc);
-          saida.UpdateFile;
-        finally
-          saida.Free;
-        end;
+        saida.copiaDe(doc);
+
+        //A Avulsa sai do arquivo: as secoes dos itens, a ordem e a
+        //anotacao dela.
+        removeDiaDaLiturgia(saida, DIA_AVULSA);
+
+        //E AS SECOES SOLTAS SAEM DEPOIS -- isto foi ACHADO POR TESTE, nao
+        //por leitura: tirar o dia 8 deixa as secoes dele ORFAS, e secao
+        //orfa viaja no _secoes. Medido sobre uma copia do arquivo real, o
+        //_secoes do arquivo exportado saia com o caminho do %TEMP% desta
+        //maquina dentro -- o aviso diria "nao serao exportadas" e o
+        //caminho ia junto.
+        saida.tiraSecoesSoltas;
+
+        saida.UpdateFile;
       finally
-        doc.Free;
+        saida.Free;
       end;
+    finally
+      doc.Free;
     end;
   except
     on E: Exception do
@@ -18294,6 +18481,10 @@ begin
   end;
 
   gravaParam('Geral', IntToStr(DIA_AVULSA), '', arq_liturgia);
+
+  //A anotacao e propriedade do dia e some com ele: deixar o texto para tras
+  //faria ele aparecer em cima da proxima liturgia carregada na guia.
+  gravaAnotacaoDoDia(DIA_AVULSA, '');
 end;
 
 //Abre um pacote e poe o conteudo dele na guia Avulsa.
@@ -18515,18 +18706,13 @@ end;
 //Arquivo que o usuario apontou de fora e COPIADO para dentro do pacote e o
 //item passa a apontar para a copia extraida -- assim ele continua tocando
 //agora, sem reabrir nada, e existe na outra máquina.
-//A guia Avulsa tem conteúdo?
-//
-//Hoje conta ITEM, e só. A anotação do dia mora num .rtf próprio no dir_dados,
-//fora da liturgia e fora do pacote, então ela não corre risco nenhum aqui: o
-//limpaDiaAvulsa não a toca e ela continua aparecendo depois. Quando a anotação
-//passar a morar DENTRO da liturgia, ela entra neste teste -- aí sim anotação
-//sozinha é conteúdo que o usuário digitou, e passaria a ser apagada pelo
-//limpaDiaAvulsa se ficasse de fora daqui.
+//A guia Avulsa tem conteudo? Item OU anotacao -- anotacao sozinha e conteudo
+//que o usuario digitou e precisa sobreviver igual.
 function TfmIndex.avulsaTemConteudo: Boolean;
 begin
-  Result := Trim(lerParam('Geral', IntToStr(DIA_AVULSA), '',
-                          arq_liturgia)) <> '';
+  Result := (Trim(lerParam('Geral', IntToStr(DIA_AVULSA), '',
+                           arq_liturgia)) <> '') or
+            (Trim(anotacaoDoDia(DIA_AVULSA)) <> '');
 end;
 
 procedure TfmIndex.sincronizaAvulsaNoPacote(atualizaTela: Boolean = True);
