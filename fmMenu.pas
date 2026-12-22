@@ -2376,6 +2376,8 @@ type
     procedure poeRtfNoEditorAnotacao(const rtf: string);
     function caminhoAnotacaoAntiga(dia: Integer): string;
     procedure migraAnotacaoAntiga(dia: Integer);
+    procedure renomeiaAnotacaoAntiga(const caminho: string);
+    procedure migraAnotacoesAntigas;
 
     //O subtítulo de um item agendado: o arquivo que a data dele resolve.
     function textoDoItemAgendado(const item: string): string;
@@ -6565,15 +6567,36 @@ end;
 //
 //E A LITURGIA MANDA: anotacao ja gravada la nao e sobrescrita pelo arquivo
 //antigo.
+//MIGRA OS OITO DIAS, nao so o que esta sendo aberto.
+//
+//Migrar so o dia visitado deixava a anotacao dos outros parada no .rtf, e
+//ai exportar a liturgia ou montar um .llja logo depois de atualizar levava
+//os itens e deixava o texto para tras -- exatamente a perda que este
+//recurso existe para desfazer, de pe no caminho mais provavel (atualizar,
+//abrir a aba, exportar).
+//
+//E barato: cada dia sai no FileExists, e depois da primeira vez nao ha mais
+//nenhum .rtf para achar.
+procedure TfmIndex.migraAnotacoesAntigas;
+var
+  dia: Integer;
+begin
+  for dia := PRIMEIRO_DIA to ULTIMO_DIA do
+    migraAnotacaoAntiga(dia);
+end;
+
 procedure TfmIndex.migraAnotacaoAntiga(dia: Integer);
 var
   caminho, rtf: string;
   sl: TStringList;
+  gravou: Boolean;
 begin
   caminho := caminhoAnotacaoAntiga(dia);
 
   if not FileExists(caminho) then
     Exit;
+
+  gravou := True;
 
   try
     if (anotacaoDoDia(dia) = '') then
@@ -6587,19 +6610,68 @@ begin
       end;
 
       //Arquivo de editor vazio e so cabecalho: nao vira anotacao.
+      //
+      //NAO PASSA PELO RichEdit1 (era poeRtfNoEditorAnotacao seguido de
+      //rtfDoEditorAnotacao, so para normalizar). Dois motivos: o conteudo
+      //ja e o que aquele mesmo controle gravou, entao a ida e volta nao
+      //acrescenta nada; e passar por ele DESTROI o texto que esta no
+      //editor, o que prendia esta rotina ao unico ponto de chamada em que
+      //o editor ia ser sobrescrito na linha seguinte. Sem isso ela pode
+      //ser chamada para qualquer dia, que e o que o laco do chamador faz.
       if (Pos('{\rtf', rtf) = 1) then
       begin
-        poeRtfNoEditorAnotacao(rtf);
-        gravaAnotacaoDoDia(dia, rtfDoEditorAnotacao);
+        gravaAnotacaoDoDia(dia, StringReplace(rtf, #0, '', [rfReplaceAll]));
+
+        //CONFERE QUE GRAVOU, e isto nao e zelo: o gravaParamLote ENGOLE
+        //toda excecao (ele registra no log e volta normal), entao disco
+        //cheio, arquivo em uso ou pasta sem permissao nao levantam nada
+        //aqui. Sem conferir, o RenameFile abaixo rodaria assim mesmo: a
+        //anotacao nao estaria na liturgia E o .rtf nao estaria mais com o
+        //nome que a migracao procura -- o texto do usuario ficaria
+        //inalcancavel pelo programa.
+        gravou := (anotacaoDoDia(dia) <> '');
+
+        if not gravou then
+          gravaLog('migraAnotacaoAntiga(' + IntToStr(dia) + '): gravação ' +
+                   'não confirmada, o .rtf foi mantido');
       end;
     end;
 
-    RenameFile(caminho, caminho + '.migrado');
+    //SO RENOMEIA SE NAO HA O QUE PERDER. Nao gravou, o arquivo fica onde
+    //esta e a proxima abertura do dia tenta de novo.
+    if gravou then
+      renomeiaAnotacaoAntiga(caminho);
   except
     on E: Exception do
       gravaLog('migraAnotacaoAntiga(' + IntToStr(dia) + '): ' +
                E.ClassName + ' - ' + E.Message);
   end;
+end;
+
+//Poe o .rtf de lado, e CONFERE que conseguiu.
+//
+//O RenameFile e o MoveFile do Windows, que NAO sobrescreve destino que ja
+//existe -- e o .rtf.migrado pode existir, porque uma versao anterior pode
+//ter migrado e a versao sem este recurso RECRIA o .rtf a cada saida de foco
+//do editor. Medido numa maquina de verdade: os oito .rtf e os oito
+//.rtf.migrado lado a lado.
+//
+//Com o rename falhando em silencio, o .rtf fica para sempre e a marca de
+//"ja migrado" nunca e posta: o usuario limpa a anotacao na tela e na
+//abertura seguinte daquele dia o texto antigo VOLTA.
+//
+//Por isso o segundo nome leva carimbo de hora -- renomear e nunca apagar,
+//porque o arquivo e do usuario.
+procedure TfmIndex.renomeiaAnotacaoAntiga(const caminho: string);
+begin
+  if RenameFile(caminho, caminho + '.migrado') then
+    Exit;
+
+  if RenameFile(caminho, caminho + '.' +
+                FormatDateTime('yyyymmddhhnnsszzz', Now) + '.migrado') then
+    Exit;
+
+  gravaLog('renomeiaAnotacaoAntiga: não foi possível renomear ' + caminho);
 end;
 
 function TfmIndex.textoDoItemAgendado(const item: string): string;
@@ -14680,7 +14752,7 @@ begin
   //
   //(O RichEdit1Exit do topo desta rotina FICA ONDE ESTA: ele salva ANTES de
   //LITURGIA:SEMANA mudar, e inverter gravaria o texto de um dia no outro.)
-  migraAnotacaoAntiga(dia_semana);
+  migraAnotacoesAntigas;
   poeRtfNoEditorAnotacao(anotacaoDoDia(dia_semana));
   RichEdit1.DefaultFont.Name := 'Tahoma';
   fcTxtI1.FontName := RichEdit1.DefaultFont.Name;

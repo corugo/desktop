@@ -186,6 +186,15 @@ begin
       if not (soltas.Pairs[i].JsonValue is TJSONObject) then
         Continue;
 
+      //A SECAO DA ANOTACAO NAO ENTRA POR AQUI, e a guarda e na LEITURA e
+      //nao so na emissao: isto roda DEPOIS do aplicaColecaoEm, entao uma
+      //copia solta vinda de arquivo escrito por versao intermediaria -- ou
+      //por ferramenta de fora -- sobrescreveria a anotacao boa que o
+      //"notes" de cada dia acabou de por. Um dia que deixou de ter itens
+      //ressuscitaria a anotacao antiga dele.
+      if SameText(soltas.Pairs[i].JsonString.Value, SECAO_ANOTACOES) then
+        Continue;
+
       secao := TJSONObject(soltas.Pairs[i].JsonValue);
 
       for k := 0 to secao.Count - 1 do
