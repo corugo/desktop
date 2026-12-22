@@ -779,6 +779,128 @@ object fLiturgia: TfLiturgia
           end
         end
       end
+      object pnlModo: TbsSkinPanel
+        Left = 0
+        Top = 72
+        Width = 669
+        Height = 31
+        HintImageIndex = 0
+        TabOrder = 2
+        SkinData = DM.bsSkinData1
+        SkinDataName = 'panel'
+        DefaultFont.Charset = DEFAULT_CHARSET
+        DefaultFont.Color = clWindowText
+        DefaultFont.Height = 13
+        DefaultFont.Name = 'Tahoma'
+        DefaultFont.Style = []
+        DefaultWidth = 0
+        DefaultHeight = 0
+        UseSkinFont = True
+        EmptyDrawing = False
+        RibbonStyle = False
+        ImagePosition = bsipDefault
+        TransparentMode = False
+        CaptionImageIndex = -1
+        RealHeight = -1
+        AutoEnabledControls = True
+        CheckedMode = False
+        Checked = False
+        DefaultAlignment = taLeftJustify
+        DefaultCaptionHeight = 20
+        BorderStyle = bvNone
+        CaptionMode = False
+        RollUpMode = False
+        RollUpState = False
+        NumGlyphs = 1
+        Spacing = 2
+        Caption = 'pnlModo'
+        Align = alTop
+        object lblModo: TbsSkinStdLabel
+          AlignWithMargins = True
+          Left = 10
+          Top = 5
+          Width = 64
+          Height = 21
+          Margins.Left = 10
+          Margins.Top = 5
+          Margins.Bottom = 5
+          EllipsType = bsetNone
+          UseSkinFont = True
+          UseSkinColor = True
+          DefaultFont.Charset = DEFAULT_CHARSET
+          DefaultFont.Color = clWindowText
+          DefaultFont.Height = -11
+          DefaultFont.Name = 'Tahoma'
+          DefaultFont.Style = []
+          SkinData = DM.bsSkinData1
+          SkinDataName = 'stdlabel'
+          Align = alLeft
+          Caption = 'Abre como:'
+          Layout = tlCenter
+          WordWrap = True
+          ExplicitHeight = 13
+        end
+        object cbModo: TbsSkinComboBox
+          AlignWithMargins = True
+          Left = 84
+          Top = 5
+          Width = 180
+          Height = 19
+          Margins.Left = 10
+          Margins.Top = 5
+          Margins.Right = 10
+          Margins.Bottom = 5
+          HintImageIndex = 0
+          TabOrder = 0
+          SkinData = DM.bsSkinData1
+          SkinDataName = 'combobox'
+          DefaultFont.Charset = DEFAULT_CHARSET
+          DefaultFont.Color = clWindowText
+          DefaultFont.Height = 13
+          DefaultFont.Name = 'Tahoma'
+          DefaultFont.Style = []
+          DefaultWidth = 0
+          DefaultHeight = 0
+          UseSkinFont = True
+          UseSkinSize = False
+          ToolButtonStyle = False
+          AlphaBlend = False
+          AlphaBlendValue = 0
+          AlphaBlendAnimation = False
+          ListBoxCaptionMode = False
+          ListBoxDefaultFont.Charset = DEFAULT_CHARSET
+          ListBoxDefaultFont.Color = clWindowText
+          ListBoxDefaultFont.Height = 13
+          ListBoxDefaultFont.Name = 'Tahoma'
+          ListBoxDefaultFont.Style = []
+          ListBoxDefaultCaptionFont.Charset = DEFAULT_CHARSET
+          ListBoxDefaultCaptionFont.Color = clWindowText
+          ListBoxDefaultCaptionFont.Height = 13
+          ListBoxDefaultCaptionFont.Name = 'Tahoma'
+          ListBoxDefaultCaptionFont.Style = []
+          ListBoxDefaultItemHeight = 20
+          ListBoxCaptionAlignment = taLeftJustify
+          ListBoxUseSkinFont = True
+          ListBoxUseSkinItemHeight = True
+          ListBoxWidth = 0
+          HideSelection = True
+          AutoComplete = True
+          ImageIndex = -1
+          CharCase = ecNormal
+          DefaultColor = clWindow
+          Align = alLeft
+          ItemIndex = -1
+          DropDownCount = 8
+          HorizontalExtent = False
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = 13
+          Font.Name = 'Tahoma'
+          Font.Style = []
+          Sorted = False
+          Style = bscbFixedStyle
+        end
+      end
     end
     object pnlAnotacoes: TbsSkinPanel
       Left = 0
@@ -1645,6 +1767,7 @@ object fLiturgia: TfLiturgia
     Top = 124
   end
   object qrHinos: TFDQuery
+    AfterScroll = qrHinosAfterScroll
     Filtered = True
     Connection = DM.ADO
     SQL.Strings = (

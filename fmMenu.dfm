@@ -49884,17 +49884,73 @@ object fmIndex: TfmIndex
               Font.Height = -13
               Font.Name = 'Tahoma'
               Font.Style = []
-              Align = alClient
-              AutoSize = False
+              Align = alLeft
+              AutoSize = True
               Caption = 'Carregando....'
               Color = clWhite
               ParentColor = False
               ParentFont = False
+              Layout = tlCenter
               OnClick = lit_modItem_textoClick
               ExplicitLeft = 3
               ExplicitTop = -6
               ExplicitWidth = 283
               ExplicitHeight = 23
+            end
+            object lit_modItem_modoico: TbsPngImageView
+              AlignWithMargins = True
+              Left = 300
+              Top = 29
+              Width = 24
+              Height = 25
+              Cursor = crHandPoint
+              Margins.Left = 8
+              Margins.Top = 0
+              Margins.Right = 0
+              Margins.Bottom = 0
+              DoubleBuffered = False
+              ReflectionEffect = False
+              AutoSize = False
+              PngImageList = DM.ico_24x24
+              ImageIndex = 76
+              Align = alLeft
+              Center = True
+              OnClick = lit_modItem_textoClick
+            end
+            object lit_modItem_modotxt: TbsSkinStdLabel
+              AlignWithMargins = True
+              Left = 332
+              Top = 29
+              Width = 60
+              Height = 25
+              Cursor = crHandPoint
+              Margins.Left = 3
+              Margins.Top = 0
+              Margins.Right = 0
+              Margins.Bottom = 0
+              EllipsType = bsetNone
+              UseSkinFont = False
+              UseSkinColor = True
+              DefaultFont.Charset = DEFAULT_CHARSET
+              DefaultFont.Color = clWindowText
+              DefaultFont.Height = -11
+              DefaultFont.Name = 'Tahoma'
+              DefaultFont.Style = []
+              SkinData = DM.bsSkinData1
+              SkinDataName = 'stdlabel'
+              Font.Charset = ANSI_CHARSET
+              Font.Color = clWindowText
+              Font.Height = -13
+              Font.Name = 'Tahoma'
+              Font.Style = []
+              Align = alLeft
+              AutoSize = True
+              Caption = 'Modo'
+              Color = clWhite
+              ParentColor = False
+              ParentFont = False
+              Layout = tlCenter
+              OnClick = lit_modItem_textoClick
             end
             object lit_modItem_titulo: TbsSkinStdLabel
               AlignWithMargins = True

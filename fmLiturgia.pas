@@ -9,7 +9,8 @@ uses
   bsdbctrls, bsribbon, Data.DB, Data.Win.ADODB, bsColorCtrls, StrUtils, ShellApi,
   Vcl.DBCtrls, FireDAC.Stan.Intf, FireDAC.Stan.Option, FireDAC.Stan.Param,
   FireDAC.Stan.Error, FireDAC.DatS, FireDAC.Phys.Intf, FireDAC.DApt.Intf,
-  FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, FireDAC.Comp.Client;
+  FireDAC.Stan.Async, FireDAC.DApt, FireDAC.Comp.DataSet, FireDAC.Comp.Client,
+  uLiturgiaTroca;
 
 type
   TfLiturgia = class(TForm)
@@ -32,6 +33,9 @@ type
     skLitLabel: TbsSkinStdLabel;
     bsSkinPanel4: TbsSkinPanel;
     dbLitHinoLista: TbsSkinDBLookupComboBox;
+    pnlModo: TbsSkinPanel;
+    lblModo: TbsSkinStdLabel;
+    cbModo: TbsSkinComboBox;
     csCor: TbsSkinColorButton;
     bsSkinLabel3: TbsSkinLabel;
     btDel: TbsSkinButton;
@@ -77,9 +81,25 @@ type
     procedure edtDiretorioEnter(Sender: TObject);
     procedure edtDiretorioExit(Sender: TObject);
     procedure bsSkinSpeedButton3Click(Sender: TObject);
+    procedure qrHinosAfterScroll(DataSet: TDataSet);
   private
     { Private declarations }
+
+    //Qual modo esta em cada linha do cbModo. A lista do combo VARIA com a
+    //musica (sem playback, os dois modos de playback nao entram), entao a
+    //posicao nao diz o modo -- esta lista diz. Campo antes de metodo na
+    //mesma secao, senao E2169.
+    FModosDoCombo: array of TAcaoItem;
+
     procedure ajustaOpcoesArquivo;
+
+    //O seletor de MODO DE ABERTURA. Os itens saem de NomeDaAcao, nunca do
+    //.dfm, para o texto existir num lugar so.
+    procedure montaComboModo(comPlayback: Boolean);
+    function modoDefinido: Boolean;
+    function modoEscolhido: TAcaoItem;
+    procedure poeModoNoCombo(m: TAcaoItem);
+    procedure atualizaOpcoesDeModo;
   public
     { Public declarations }
     id: string;
@@ -132,6 +152,120 @@ end;
 //o que não existe para diretório. Um item de pasta ficaria preso a esta
 //máquina e daria "não encontrado" na outra, que é por isso que a exportação
 //de um dia normal já converte pasta em anotação. Aqui a opção nem aparece.
+//O ULTIMO modo que o seletor oferece. acLetra fica de fora: "Letra" nao e
+//um jeito de ABRIR a musica, e ja tem botao proprio na linha do item.
+const
+  ULTIMO_MODO_OFERECIDO = acAudioPlayback;
+
+procedure TfLiturgia.montaComboModo(comPlayback: Boolean);
+var
+  a: TAcaoItem;
+  guardado: TAcaoItem;
+  tinha: Boolean;
+begin
+  //Musica sem playback NAO OFERECE os dois modos de playback: escolher um
+  //deles abriria nada. Entao a lista do combo varia com a musica, e a
+  //POSICAO deixa de ser o modo -- dai a lista paralela FModosDoCombo, que
+  //e quem diz qual modo esta em cada linha. A combo skinned nao tem
+  //Objects[] (o mesmo motivo do arquivosColetPerso, secao 4g).
+  tinha := modoDefinido;
+  if tinha then
+    guardado := modoEscolhido;
+
+  //Nada de Sorted, ao contrario do cbItens: ordenar embaralharia a lista
+  //paralela, que e indexada pela posicao.
+  cbModo.Sorted := False;
+  cbModo.Items.BeginUpdate;
+  try
+    cbModo.Items.Clear;
+    SetLength(FModosDoCombo, 0);
+
+    for a := Low(TAcaoItem) to ULTIMO_MODO_OFERECIDO do
+    begin
+      if (a in [acSlidePlayback, acAudioPlayback]) and not comPlayback then
+        Continue;
+
+      cbModo.Items.Add(NomeDaAcao(a));
+      SetLength(FModosDoCombo, Length(FModosDoCombo) + 1);
+      FModosDoCombo[High(FModosDoCombo)] := a;
+    end;
+  finally
+    cbModo.Items.EndUpdate;
+  end;
+
+  //Repoe a escolha. Se ela era um playback e a musica nova nao tem, o
+  //poeModoNoCombo deixa o campo VAZIO de proposito -- e o que obriga o
+  //usuario a conferir antes de salvar, em vez de o programa escolher por
+  //ele um modo que ele nao pediu.
+  if tinha
+    then poeModoNoCombo(guardado)
+    else cbModo.ItemIndex := -1;
+end;
+
+function TfLiturgia.modoDefinido: Boolean;
+begin
+  Result := (cbModo.ItemIndex >= 0)
+            and (cbModo.ItemIndex <= High(FModosDoCombo));
+end;
+
+function TfLiturgia.modoEscolhido: TAcaoItem;
+begin
+  //So vale com modoDefinido; quem chama confere antes. O padrao aqui e
+  //rede de seguranca, nao caminho normal.
+  if modoDefinido
+    then Result := FModosDoCombo[cbModo.ItemIndex]
+    else Result := acSlideCantado;
+end;
+
+procedure TfLiturgia.poeModoNoCombo(m: TAcaoItem);
+var
+  i: Integer;
+begin
+  //Atribuir ItemIndex num combo skinned dispara o OnChange (secao 3 do
+  //CLAUDE.md). Este combo NAO TEM OnChange de proposito -- o valor e lido
+  //na hora de salvar --, entao aqui nao ha trava de reentrancia a fazer.
+  for i := 0 to High(FModosDoCombo) do
+    if (FModosDoCombo[i] = m) then
+    begin
+      cbModo.ItemIndex := i;
+      Exit;
+    end;
+
+  //O modo pedido nao esta na lista desta musica. Deixa vazio.
+  cbModo.ItemIndex := -1;
+end;
+
+procedure TfLiturgia.atualizaOpcoesDeModo;
+var
+  comPlayback: Boolean;
+  idMusica: Integer;
+begin
+  //Item que escolhe a musica na hora nao tem musica para conferir, entao
+  //oferece tudo: ali o modo quer dizer "quando eu escolher no culto, abre
+  //assim".
+  if opcHinosOpc1.Checked then
+    comPlayback := True
+  else
+  begin
+    //VarToStr porque KeyValue e Variant e pode vir Null, o que estouraria
+    //na conversao direta para Integer.
+    idMusica := StrToIntDef(VarToStr(dbLitHinoLista.KeyValue), 0);
+    comPlayback := fmIndex.musicaTemPlayback(idMusica);
+  end;
+
+  montaComboModo(comPlayback);
+end;
+
+procedure TfLiturgia.qrHinosAfterScroll(DataSet: TDataSet);
+begin
+  //Trocar a musica no lookup reposiciona o dataset, e e por aqui que se
+  //sabe disso -- nao por um evento do controle, cuja existencia dependeria
+  //do que o TbsSkinDBLookupComboBox expoe. O btAddClick ja le o TIPO_HASD
+  //daqui, entao a premissa "o dataset segue a escolha" ja era do projeto.
+  if pnlHinos.Visible then
+    atualizaOpcoesDeModo;
+end;
+
 procedure TfLiturgia.ajustaOpcoesArquivo;
 var
   avulsa: Boolean;
@@ -184,6 +318,7 @@ var
   tipo: string;
   subitem: string;
   param: string;
+  modo: TAcaoItem;
   itens: array of TParamItem;
 
   procedure Add(const p, v: string);
@@ -308,6 +443,30 @@ begin
   begin
     if (dbLitHinoLista.KeyValue < 0)
       then opcHinosOpc1.Checked := true;
+
+    //O MODO vale nos dois sub-ramos: para o item que escolhe a música na
+    //hora, ele diz "quando eu escolher no culto, abre assim". Por isso o
+    //pnlModo fica no pnlHinos e não no pnlHinosOpc1, que some nesse caso.
+
+    //Campo vazio nao salva. Ele fica vazio quando a musica trocou e o modo
+    //que estava escolhido nao existe para a musica nova (um playback numa
+    //musica que nao tem) -- escolher um por conta propria gravaria um modo
+    //que o usuário não pediu, entao ele confere.
+    if not modoDefinido then
+    begin
+      Application.MessageBox('Escolha como este item deve abrir!',
+        fmIndex.titulo, mb_ok + MB_ICONEXCLAMATION);
+      Exit;
+    end;
+
+    modo := modoEscolhido;
+
+    //Só grava quando NÃO é o padrão: assim o arquivo não ganha uma chave
+    //'modo=1' em todo item de música, e o que já está gravado continua sem
+    //a chave, lido como slide cantado.
+    if (modo <> acSlideCantado)
+      then Add(CHAVE_MODO, IntToStr(TagDaAcao(modo)))
+      else fmIndex.apagaParam(id, CHAVE_MODO, fmIndex.arq_liturgia);
 
     if opcHinosOpc1.Checked then
     begin
@@ -488,6 +647,13 @@ begin
     btDel.Visible := True;
   end;
 
+  //Os itens do seletor de modo saem de NomeDaAcao, nunca do .dfm. Antes do
+  //bloco abaixo, que ja escolhe um deles.
+  atualizaOpcoesDeModo;
+
+  //Item novo abre no padrao; item existente sobrescreve isto mais adiante.
+  poeModoNoCombo(acSlideCantado);
+
   try
     fmIndex.gravaLog('FormActivate: carrega item ' + id);
     tipo := fmIndex.lerParam(id, 'tipo', '', fmIndex.arq_liturgia);
@@ -545,6 +711,14 @@ begin
       dblItem.KeyValue := '';
 
     dbLitHinoLista.KeyValue := fmIndex.lerParam(id, 'musica', '-1', fmIndex.arq_liturgia);
+
+    //O MODO vem DEPOIS da musica, e a ORDEM E OBRIGATORIA: atribuir o
+    //KeyValue reposiciona o qrHinos e dispara o AfterScroll, que refaz a
+    //lista do combo. Carregar o modo antes disso seria carregar numa lista
+    //que ainda era a da musica anterior.
+    atualizaOpcoesDeModo;
+    poeModoNoCombo(ModoDoParam(
+      fmIndex.lerParam(id, CHAVE_MODO, '', fmIndex.arq_liturgia)));
 
   except
     cbItens.ItemIndex := -1;

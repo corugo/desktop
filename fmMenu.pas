@@ -687,6 +687,8 @@ type
     lit_modItem_checkb: TbsSkinCheckBox;
     lit_modItem_texto: TbsSkinPanel;
     lit_modItem_subtitulo: TbsSkinStdLabel;
+    lit_modItem_modoico: TbsPngImageView;
+    lit_modItem_modotxt: TbsSkinStdLabel;
     lit_modItem_titulo: TbsSkinStdLabel;
     lit_modItem_btmove_img: TbsPngImageView;
     mmLiturgia: TbsSkinMemo;
@@ -2417,6 +2419,14 @@ type
     externo: Boolean;
 
     //Suporte a arquivos .opus (add-on do BASS)
+    //A musica do acervo tem playback? Publica porque quem pergunta e a
+    //janela de item (fmLiturgia), ao validar o modo de abertura, e private
+    //no Delphi so alcanca a mesma unit.
+    //
+    //Uma regra num lugar so, e ZERO alteracao no SELECT compartilhado do
+    //qrHinos, que nao tem a coluna.
+    function musicaTemPlayback(id: Integer): Boolean;
+
     procedure carregaPluginsBass;
     function audioComAlternativaMp3(const caminho: string): string;
     function audioSuportadoPeloBass(const url: string): Boolean;
@@ -6445,6 +6455,24 @@ end;
 //dentro do carregaItemLiturgia. Numa montagem de lista ele agora acontece
 //uma vez (agendadosLidosNestaCarga); fora de uma montagem continua relendo,
 //porque o XML pode ter mudado pela aba de itens agendados.
+function TfmIndex.musicaTemPlayback(id: Integer): Boolean;
+begin
+  //id <= 0 e "a musica sera escolhida na hora": nao ha o que conferir, e
+  //responder False faria a janela recusar um modo de playback que pode ser
+  //perfeitamente valido quando a musica for escolhida no culto.
+  if (id <= 0) then
+    Exit(True);
+
+  DM.qrMUSICA.Close;
+  DM.qrMUSICA.ParamByName('ID').Value := id;
+  DM.qrMUSICA.Open;
+
+  //Musica que nao existe tambem nao da para recusar com honestidade.
+  if (DM.qrMUSICA.RecordCount <= 0)
+    then Result := True
+    else Result := DM.qrMUSICA.FieldByName('URL_INSTRUMENTAL').AsString <> '';
+end;
+
 function TfmIndex.textoDoItemAgendado(const item: string): string;
 begin
   Result := '';
@@ -6522,6 +6550,8 @@ var
   image: TbsPngImageView;
   checkbox: TbsSkinCheckBox;
   slabel: TbsSkinStdLabel;
+  imgModo: TbsPngImageView;
+  lblModo: TbsSkinStdLabel;
   pb: Boolean;
   musica: string;
 
@@ -6533,6 +6563,7 @@ var
   lblSubtitulo: TbsSkinStdLabel;
   imgMus: array[1..6] of TbsPngImageView;
   corItem: TColor;
+  modo: TAcaoItem;
 begin
   tipo := lerParam(item, 'tipo', '', arq_liturgia);
   subtipo := lerParam(item, 'subtipo', '', arq_liturgia);
@@ -6589,6 +6620,36 @@ begin
     if (tipo = 'itensagendados')
       then slabel.Caption := textoDoItemAgendado(item)
       else slabel.Caption := lerParam(item, 'subitem', '', arq_liturgia);
+
+    //O MODO DE ABERTURA vem logo depois do subtitulo, e so quando NAO e o
+    //padrao -- senao toda linha de musica carregaria "Slide cantado" a toa.
+    //
+    //Sao DOIS controles e nao texto concatenado porque a tag leva o icone
+    //da acao, e o TbsSkinStdLabel e um TCustomLabel puro: nao desenha
+    //imagem nenhuma. Por isso tambem o subtitulo acima e alLeft+AutoSize --
+    //ele encolhe ao texto e a tag cola nele, em vez de ficar na ponta.
+    modo := ModoDoParam(lerParam(item, CHAVE_MODO, '', arq_liturgia));
+
+    imgModo := TbsPngImageView(CopyComponent(lit_modItem_modoico, panel2,
+                                             item + '_modoico'));
+    imgModo.OnClick := lit_modItem_modoico.OnClick;
+    lblModo := TbsSkinStdLabel(CopyComponent(lit_modItem_modotxt, panel2,
+                                             item + '_modotxt'));
+    lblModo.OnClick := lit_modItem_modotxt.OnClick;
+
+    if MostraTagDoModo(tipo, modo) then
+    begin
+      //O ImageIndex e atribuido AQUI, com a lista ja no lugar: no
+      //TbsPngImageView quem repinta e o SetImageIndex, e so quando o
+      //PngImageList nao e nil (secao 3 do CLAUDE.md).
+      imgModo.ImageIndex := IconeDaAcao(modo);
+      lblModo.Caption := NomeDaAcao(modo);
+    end
+    else
+    begin
+      imgModo.Visible := False;
+      lblModo.Visible := False;
+    end;
     slabel := TbsSkinStdLabel(CopyComponent(lit_modItem_titulo,panel2,item+'_titulo'));
     slabel.OnClick := lit_modItem_titulo.OnClick;
     slabel.Caption := lerParam(item, 'item', '', arq_liturgia);
@@ -8696,6 +8757,18 @@ begin
       id := StrToInt('0'+lerParam(item, 'musica', '0', arq_liturgia));
 
     tag := TComponent(Sender).Tag;
+
+    //MODO DE ABERTURA: Tag 0 e o clique no MIOLO do item (os seis icones de
+    //acao trazem 1..6 do .dfm), e e so nesse caso que o modo gravado vale.
+    //
+    //Um ponto so, e e o que faz o clique e a API passarem os dois por aqui.
+    //
+    //Chave ausente devolve acSlideCantado, cujo Tag e 1 -- e 1 e exatamente
+    //onde o Tag 0 ja caia: o ramo final abaixo, com txt vazio (porque
+    //tag <> 2) e (tag < 3) verdadeiro. Liturgia gravada antes disto abre
+    //como sempre abriu, sem migracao nenhuma.
+    if (tag = 0) then
+      tag := TagDaAcao(ModoDoParam(lerParam(item, CHAVE_MODO, '', arq_liturgia)));
 
     if (tag = 4) then
       abreArquivoMusica(id)

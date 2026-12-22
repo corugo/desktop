@@ -73,6 +73,31 @@ const
     'Avulsa'
   );
 
+  //Chave do MODO DE ABERTURA do item de musica: como o clique no miolo do
+  //item deve abrir a musica. Ausente vale "slide cantado", e isso preserva
+  //byte a byte toda liturgia ja gravada -- o clique no miolo sempre passou
+  //Tag 0, que no executaItemLiturgia cai no ramo final e resolve
+  //exatamente como o Tag 1. Nao ha migracao.
+  //
+  //A chave viaja de graca no .llja e no liturgia.json: chave que o
+  //conversor nao conhece entra como chave comum da secao e volta igual.
+  CHAVE_MODO = 'modo';
+
+type
+  //As seis acoes que um item de musica oferece. Os valores 1..6 que vao
+  //para o Tag sao os que o executaItemLiturgia ja interpretava muito antes
+  //deste tipo existir -- ver TagDaAcao.
+  TAcaoItem = (acSlideCantado, acSlidePlayback, acSlideSemAudio,
+               acAudioCantado, acAudioPlayback, acLetra);
+
+const
+  //Nomes para o seletor e para o subtitulo do item. Ficam aqui para o texto
+  //existir num lugar so: o .dfm nao escreve rotulo nenhum.
+  NOMES_ACOES: array[TAcaoItem] of string = (
+    'Slide cantado', 'Slide playback', 'Slide sem áudio',
+    'Áudio cantado', 'Áudio playback', 'Letra'
+  );
+
 type
   //Um item da liturgia: as chaves do INI, na ordem em que vieram.
   //
@@ -196,6 +221,32 @@ function diaDoJson(dia: Integer): Integer;
 //volta como esta, o que importa porque a propria Avulsa e exportavel e os
 //ids dela ja vem marcados de quem exportou antes.
 function comSufixoAvulso(const ident: string): string;
+
+//O MODO DE ABERTURA do item de musica.
+//
+//O Tag 1..6 nao e invencao deste tipo: e o numero que o ramo de musica do
+//executaItemLiturgia ja interpretava, e que os seis icones de acao do item
+//carregam no .dfm. TagDaAcao e AcaoDoTag so dao nome a ele.
+function TagDaAcao(a: TAcaoItem): Integer;
+function AcaoDoTag(tag: Integer): TAcaoItem;
+function NomeDaAcao(a: TAcaoItem): string;
+//O indice do icone de cada acao na DM.ico_24x24. Os seis valores sao os
+//mesmos que os lit_modItem_icomus1..6 do fmMenu.dfm ja usam -- conferidos
+//la, nao escolhidos aqui.
+function IconeDaAcao(a: TAcaoItem): Integer;
+
+//Le a chave 'modo' da secao do item. Ausente, invalida OU acLetra devolvem
+//acSlideCantado, que e o padrao.
+//
+//acLetra e recusado de proposito: "Letra" nao e um jeito de ABRIR a musica,
+//e ja tem botao proprio na linha. Que ela apareca no menu de contexto nao e
+//inconsistencia -- o seletor responde "como este item abre por padrao" e o
+//menu responde "faca isto agora".
+function ModoDoParam(const v: string): TAcaoItem;
+
+//O modo deve aparecer no subtitulo do item? So para musica, e so quando nao
+//e o padrao -- senao toda linha de musica carregaria "Slide cantado" a toa.
+function MostraTagDoModo(const tipo: string; modo: TAcaoItem): Boolean;
 
 //A liturgia INTEIRA do arquivo interno como colecao: uma entrada por dia
 //que tem itens, cada uma com o vinculo de dia da semana. E o formato do
@@ -385,6 +436,57 @@ begin
     Exit;
 
   Result := Result + SUFIXO_IDENT_AVULSO;
+end;
+
+{ ------------------------------------------- o modo de abertura do item }
+
+function TagDaAcao(a: TAcaoItem): Integer;
+begin
+  //acSlideCantado = 0 no enum e Tag 1 no .dfm: o deslocamento mora aqui e
+  //em lugar nenhum mais.
+  Result := Ord(a) + 1;
+end;
+
+function AcaoDoTag(tag: Integer): TAcaoItem;
+begin
+  if (tag >= TagDaAcao(Low(TAcaoItem))) and (tag <= TagDaAcao(High(TAcaoItem)))
+    then Result := TAcaoItem(tag - 1)
+    else Result := acSlideCantado;
+end;
+
+function IconeDaAcao(a: TAcaoItem): Integer;
+const
+  ICONES: array[TAcaoItem] of Integer = (76, 82, 77, 75, 35, 63);
+begin
+  Result := ICONES[a];
+end;
+
+function NomeDaAcao(a: TAcaoItem): string;
+begin
+  Result := NOMES_ACOES[a];
+end;
+
+function ModoDoParam(const v: string): TAcaoItem;
+var
+  n: Integer;
+begin
+  //StrToIntDef e nao StrToInt: o valor vem de arquivo, que pode ter sido
+  //escrito por fora. Texto, vazio e numero fora da faixa caem no padrao.
+  n := StrToIntDef(Trim(v), 0);
+
+  Result := AcaoDoTag(n);
+
+  //Ver o comentario da declaracao: acLetra nao e modo de abertura.
+  if (Result = acLetra) then
+    Result := acSlideCantado;
+end;
+
+function MostraTagDoModo(const tipo: string; modo: TAcaoItem): Boolean;
+begin
+  //'musica' literal, como o resto da unit faz (ver normalizaMusica e o
+  //tipoParaJson) -- aqui nao ha constante de tipo, e criar uma so para isto
+  //deixaria metade dos pontos com o literal e metade com o nome.
+  Result := SameText(Trim(tipo), 'musica') and (modo <> acSlideCantado);
 end;
 
 { ------------------------------------------------------------------- cores }
