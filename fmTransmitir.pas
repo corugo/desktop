@@ -183,6 +183,8 @@ type
     // Liturgia
     procedure v2Liturgy(ARequestInfo: TIdHTTPRequestInfo;
       AResponseInfo: TIdHTTPResponseInfo; const acao: string);
+    procedure v2LiturgyRecarrega(AResponseInfo: TIdHTTPResponseInfo;
+      const acao: string);
     procedure v2LiturgyAbre(ARequestInfo: TIdHTTPRequestInfo;
       AResponseInfo: TIdHTTPResponseInfo; const acao: string);
     function v2LiturgyDiaDoItem(const chave: string): Integer;
@@ -214,7 +216,9 @@ implementation
 uses
   fmMusica, fmMenu, fmQRCode, dmComponentes, fmMonitorSorteio, fmVideoOn, Vcl.MPlayer,
   System.SyncObjs, System.StrUtils, System.IOUtils, System.Hash, IdURI, IdGlobal,
-  IdStack, Winapi.WinInet, uLiturgiaTroca;
+  IdStack, Winapi.WinInet, uLiturgiaTroca,
+  //O v2LiturgyRecarrega recusa a recarga com o dialogo de item aberto.
+  fmLiturgia;
 
 // ── Enumeração de interfaces de rede (iphlpapi) ─────────────────────────────
 
@@ -3119,9 +3123,18 @@ begin
     Exit;
   end;
 
+  if (acaoPedida = 'reload') then
+  begin
+    if not v2ExigeMetodo(ARequestInfo, AResponseInfo, acao, 'POST') then
+      Exit;
+    v2LiturgyRecarrega(AResponseInfo, acao);
+    Exit;
+  end;
+
   if (acaoPedida <> 'list') then
   begin
-    respondeV2AcaoInvalida(AResponseInfo, acao, 'list (GET); open (POST)');
+    respondeV2AcaoInvalida(AResponseInfo, acao,
+      'list (GET); open (POST); reload (POST)');
     Exit;
   end;
 
@@ -3159,6 +3172,7 @@ begin
       i, idMusica: Integer;
       chave, tipo, marcado, extra: string;
       temPlayback, escolhe: Boolean;
+      modoItem: TAcaoItem;
     begin
       //Sem week explícito usa o dia que a tela está mostrando, ou hoje.
       //A Avulsa conta como dia mostrado: descartá-la faria a API responder
@@ -3221,10 +3235,24 @@ begin
               end;
             end;
 
+            {
+              MODO DE ABERTURA. Sai sempre como número, nunca ausente nem
+              nulo. A chave ausente É o padrão no arquivo, e é isso que
+              preserva byte a byte toda liturgia gravada antes de o campo
+              existir -- um cliente que lesse "sem modo" como um estado
+              próprio sobrescreveria a escolha do operador ao gravar.
+              Quem resolve ausência e valor inválido é o ModoDoParam, o
+              MESMO que a tela usa.
+            }
+            modoItem := ModoDoParam(fmIndex.lerParam(chave, CHAVE_MODO,
+                                      '', fmIndex.arq_liturgia));
+
             extra :=
               ',"song_id":' + IntToStr(idMusica) +
               ',"choose_song":' + IfThen(escolhe, 'true', 'false') +
-              ',"has_playback":' + IfThen(temPlayback, 'true', 'false');
+              ',"has_playback":' + IfThen(temPlayback, 'true', 'false') +
+              ',"mode":' + IntToStr(TagDaAcao(modoItem)) +
+              ',"mode_name":"' + escapaJson(NomeDaAcao(modoItem)) + '"';
           end;
 
           if (itens <> '') then
@@ -3257,6 +3285,60 @@ begin
     '"week":' + IntToStr(semana) +
     ',"count":' + IntToStr(total) +
     ',"items":[' + itens + ']');
+end;
+
+{
+  Recompõe a tela da liturgia a partir do arquivo.
+  POST porque altera o programa, e é idempotente.
+
+  O 409 NÃO É CONTORNO: recompor a tela por baixo de um diálogo de edição
+  aberto seria desfeito pelo clique seguinte do operador, e 409 é o que a
+  convenção reserva para "o estado do programa impede". Esperar seria pior
+  -- o prazo estouraria e o cliente receberia 503, que significa "não deu
+  para confirmar", deixando-o sem saber se a recarga aconteceu.
+}
+procedure TfTransmitir.v2LiturgyRecarrega(
+  AResponseInfo: TIdHTTPResponseInfo; const acao: string);
+var
+  recompos, editando: Boolean;
+begin
+  recompos := False;
+  editando := False;
+
+  if not executaNaInterface(
+    procedure
+    begin
+      editando := ((fLiturgia <> nil) and fLiturgia.Visible) or
+                  fmIndex.liturgiaEmOperacao;
+
+      if editando then
+        Exit;
+
+      recompos := fmIndex.recarregaLiturgia;
+    end, TIMEOUT_COMANDO) then
+  begin
+    respondeV2Ocupado(AResponseInfo, acao);
+    Exit;
+  end;
+
+  if editando then
+  begin
+    respondeV2Erro(AResponseInfo, 409, acao, 'LITURGY_EDIT_OPEN',
+      'A liturgia está sendo editada no programa'); 
+    Exit;
+  end;
+
+  //Nenhum dia aberto NÃO é erro, mas também não se responde um ok
+  //genérico mentindo que repintou.
+  if not recompos then
+  begin
+    respondeV2Ok(AResponseInfo, acao, 'LITURGY_NOT_LOADED',
+      'A liturgia ainda não foi aberta no programa', '"reloaded":false');
+    Exit;
+  end;
+
+  respondeV2Ok(AResponseInfo, acao, 'LITURGY_RELOADED',
+    'Liturgia recarregada', '"reloaded":true');
 end;
 
 //Em que dia o item está. Zero quando não aparece em nenhum.

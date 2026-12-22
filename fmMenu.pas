@@ -2059,6 +2059,14 @@ type
     //fabricar um Sender nem mexer no Tag de um painel.
     procedure executaItemLiturgia(const item: string; tag: Integer);
 
+    //Há uma ação da tela em curso? Quem pergunta é a API, para recusar a
+    //recarga em vez de recompor a tela no meio de uma gravação.
+    function liturgiaEmOperacao: Boolean;
+
+    //Recompõe a tela da liturgia a partir do arquivo. False quando não há
+    //dia aberto para recompor. Serve à rota reload da API.
+    function recarregaLiturgia: Boolean;
+
     //A que item da liturgia este componente pertence. Ver o corpo: sobe a
     //cadeia de pais, em vez de adivinhar pelo tipo do Sender.
     function identDoComponenteLiturgia(c: TObject): string;
@@ -2336,6 +2344,7 @@ type
     //O LOTE DE OPERAÇÃO: envolve a ação que são duas gravações. Ver o corpo.
     procedure inicioOperacaoLiturgia;
     procedure fimOperacaoLiturgia;
+
 
     //O MENU DE CONTEXTO dos itens da lista.
     procedure montaMenuItemLiturgia;
@@ -6952,6 +6961,11 @@ begin
     Dec(FLitOperacao);
 end;
 
+function TfmIndex.liturgiaEmOperacao: Boolean;
+begin
+  Result := FLitOperacao > 0;
+end;
+
 //Desfaz um arraste em curso.
 //
 //O move_MouseDown poe o painel em alNone e o move_MouseUp deduz a ordem nova
@@ -6966,6 +6980,28 @@ begin
 
   if (move_panel <> nil) then
     FreeAndNil(move_panel);
+end;
+
+//Recompoe a tela da liturgia a partir do arquivo.
+//
+//INVALIDA O CACHE DE LEITURA antes de redesenhar, e e por isso que esta
+//rotina existe em vez de um desenhaLiturgia direto: ela serve a quem
+//alterou o arquivo POR FORA do programa, e o cache nao teria como saber.
+//
+//Estrutural: a ordem pode ter mudado, entao o menu aberto passa a falar de
+//outra coisa e o arraste em curso perde o painel que estava na mao.
+function TfmIndex.recarregaLiturgia: Boolean;
+begin
+  Result := False;
+
+  //Sem dia aberto nao ha lista montada para recompor: a aba de liturgia
+  //nunca foi aberta nesta sessao.
+  if (Trim(loadCol.Strings.Values['LITURGIA:SEMANA']) = '') then
+    Exit;
+
+  invalidaCacheLiturgia;
+  desenhaLiturgia;
+  Result := True;
 end;
 
 { ---------------------------------- o menu de contexto dos itens da lista }
