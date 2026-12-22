@@ -43,6 +43,12 @@ type
     Param: string;
     Valor: string;
   end;
+
+  //O que o WM_ACAO_MENU_LITURGIA carrega. Enum e nao numero solto: sao cinco
+  //handlers de um lado e um case do outro, e e o mesmo acoplamento de indice
+  //que as referencias das entradas do menu evitam.
+  TAcaoMenuLiturgia = (amAdicionar, amEditar, amAbrir, amAgendamentos,
+                       amRemover);
   TfmIndex = class(TForm)
     IdAntiFreeze1: TIdAntiFreeze;
     bsRibbon1: TbsRibbon;
@@ -2035,7 +2041,7 @@ type
     //Remonta a lista de itens do dia aberto. PONTO UNICO de repintura:
     //acrescentar, apagar, reordenar e trocar de dia passam todos por
     //aqui. O carregaLiturgia posiciona o dia e delega.
-    procedure desenhaLiturgia(estrutural: Boolean = False);
+    procedure desenhaLiturgia;
 
     procedure carregaItemLiturgia(item: string;ordem: Integer = 0);
     procedure apagaItemLiturgia(item: string);
@@ -2323,6 +2329,9 @@ type
     //compilação e sem teste que pegasse.
     FMenuLitAbrir: TMenuItem;
     FMenuLitAgendamentos: TMenuItem;
+    FMenuLitAdicionar: TMenuItem;
+    FMenuLitEditar: TMenuItem;
+    FMenuLitRemover: TMenuItem;
 
     //O LOTE DE OPERAÇÃO: envolve a ação que são duas gravações. Ver o corpo.
     procedure inicioOperacaoLiturgia;
@@ -2333,12 +2342,13 @@ type
     procedure menuLiturgiaPopup(Sender: TObject);
     procedure itemLiturgiaContextPopup(Sender: TObject; MousePos: TPoint;
       var Handled: Boolean);
-    procedure menuLitAcaoPedida(acao, tag: Integer);
+    procedure menuLitAcaoPedida(acao: TAcaoMenuLiturgia; tag: Integer);
     procedure menuLitAdicionarClick(Sender: TObject);
     procedure menuLitEditarClick(Sender: TObject);
     procedure menuLitAbrirClick(Sender: TObject);
     procedure menuLitAgendamentosClick(Sender: TObject);
     procedure menuLitRemoverClick(Sender: TObject);
+    procedure abreJanelaItemLiturgia(const ident: string);
     procedure editaItemMenuLiturgia;
     procedure abreItemMenuLiturgia(tag: Integer);
     procedure abreAgendamentosMenuLiturgia;
@@ -6925,10 +6935,12 @@ end;
 //pegasse. Nao remova o par por parecer redundante.
 //
 //O QUE ELE NAO E: trava contra estado transitorio. Estado intermediario
-//valido e autocorretivo nao e estado corrupto. Por isso ele NAO e esticado
-//por cima do ShowModal do dialogo de item, que fica aberto enquanto o
-//operador preenche -- travar ali deixaria a API recusando por tempo
-//indeterminado.
+//valido e autocorretivo nao e estado corrupto.
+//
+//QUEM LE O CONTADOR AINDA NAO EXISTE: ele entra com a rota de recarga da
+//API, que e quem precisa saber se ha uma acao em curso para recusar
+//recompor a tela no meio dela. Aqui ele so e MANTIDO -- o escritor tem de
+//vir antes do leitor, e e por isso que o par esta neste commit.
 procedure TfmIndex.inicioOperacaoLiturgia;
 begin
   Inc(FLitOperacao);
@@ -6960,8 +6972,11 @@ end;
 
 //Monta o menu em codigo, no FormCreate. Nada no .dfm.
 //
-//ESTE MENU NAO E OWNER-DRAWN: e o menu do sistema, entao os icones vem de
-//graca do TPopupMenu.Images + ImageIndex e nao ha nada a desenhar.
+//NAO HA DESENHO NOSSO AQUI, ao contrario do TemaPopup: atribuir Images ja
+//liga o owner-draw DA VCL (TMenu.IsOwnerDraw e OwnerDraw or Images <> nil,
+//conferido no Vcl.Menus.pas), e ela desenha o icone sozinha a partir do
+//ImageIndex. O TbsPngImageList desce de TCustomImageList e sobrescreve o
+//DoDraw, entao sai com transparencia.
 //
 //AutoHotkeys := maManual porque o padrao maAutomatic INSERE o '&' sozinho no
 //Caption de cada entrada, e o usuario pediu para nao haver atalho por letra.
@@ -7007,8 +7022,10 @@ begin
 
   //Uma entrada so: ela acrescenta ACIMA se o clique caiu na metade de cima
   //do item e ABAIXO se caiu na de baixo. Ver itemLiturgiaContextPopup.
-  novoItem(pmItemLiturgia.Items, 'Adicionar item', 44, menuLitAdicionarClick);
-  novoItem(pmItemLiturgia.Items, 'Editar', 5, menuLitEditarClick);
+  FMenuLitAdicionar := novoItem(pmItemLiturgia.Items, 'Adicionar item', 44,
+                                menuLitAdicionarClick);
+  FMenuLitEditar := novoItem(pmItemLiturgia.Items, 'Editar', 5,
+                             menuLitEditarClick);
 
   abrir := novoItem(pmItemLiturgia.Items, 'Abrir', 8, nil);
   FMenuLitAbrir := abrir;
@@ -7031,7 +7048,8 @@ begin
   //Caption '-' e separador, no idioma do TMenuItem.
   novoItem(pmItemLiturgia.Items, '-', -1, nil);
 
-  novoItem(pmItemLiturgia.Items, 'Remover', 1, menuLitRemoverClick);
+  FMenuLitRemover := novoItem(pmItemLiturgia.Items, 'Remover', 1,
+                              menuLitRemoverClick);
 end;
 
 //Liga o menu no item e nos filhos clicaveis dele.
@@ -7133,6 +7151,14 @@ begin
     end;
   end;
 
+  //BLOQUEAR ITENS vale aqui tambem. A trava esconde a alca e o lapis e
+  //desabilita o apagar marcados; sem isto o clique direito reabriria as
+  //tres portas que ela fecha. Apagadas e nao escondidas, no mesmo idioma
+  //que o submenu ja usa para o playback indisponivel.
+  FMenuLitAdicionar.Enabled := not cbBloqItens.Checked;
+  FMenuLitEditar.Enabled := not cbBloqItens.Checked;
+  FMenuLitRemover.Enabled := not cbBloqItens.Checked;
+
   //A categoria do item agendado esta na chave 'id'. Apagada quando o item
   //nao tem categoria nenhuma.
   FMenuLitAgendamentos.Visible := (tipo = 'itensagendados');
@@ -7140,9 +7166,14 @@ begin
     Trim(lerParam(item, 'id', '', arq_liturgia)) <> '';
 end;
 
-//A repintura estrutural FECHA o meno aberto: o TrackPopupMenu roda o proprio
-//laco de mensagens, entao uma recarga pela API e processada COM O MENU NA
-//TELA -- e com o Remover nele, isso deixou de ser elegancia.
+//A REPINTURA FECHA O MENU ABERTO: o TrackPopupMenu roda o proprio laco de
+//mensagens, entao uma recarga pela API e processada COM O MENU NA TELA -- e
+//com o Remover nele, isso deixou de ser elegancia.
+//
+//O CloseMenu do TPopupMenu e, literalmente, o EndMenu da API, que encerra o
+//menu ATIVO DA THREAD -- qualquer que seja ele, nao so o nosso. Na pratica
+//quem repinta a liturgia nao costuma ter outro popup na tela, mas o escopo
+//e esse e vale saber.
 procedure TfmIndex.fechaMenuLiturgia;
 begin
   if (pmItemLiturgia <> nil) then
@@ -7162,38 +7193,46 @@ end;
   Sem janela nao ha para onde postar, e ai nao ha menu nenhum aberto: roda
   na hora.
 }
-procedure TfmIndex.menuLitAcaoPedida(acao, tag: Integer);
+procedure TfmIndex.menuLitAcaoPedida(acao: TAcaoMenuLiturgia; tag: Integer);
 var
   msg: TMessage;
 begin
   if HandleAllocated and
-     PostMessage(Handle, WM_ACAO_MENU_LITURGIA, acao, tag) then
+     PostMessage(Handle, WM_ACAO_MENU_LITURGIA, Ord(acao), tag) then
     Exit;
 
-  msg.WParam := acao;
+  FillChar(msg, SizeOf(msg), 0);
+  msg.WParam := Ord(acao);
   msg.LParam := tag;
   WMAcaoMenuLiturgia(msg);
 end;
 
 procedure TfmIndex.WMAcaoMenuLiturgia(var Msg: TMessage);
 begin
-  case Msg.WParam of
-    1: adicionaItemLiturgiaEm(FItemMenuLiturgia, FMenuLiturgiaAcima);
-    2: editaItemMenuLiturgia;
-    3: abreItemMenuLiturgia(Msg.LParam);
-    4: abreAgendamentosMenuLiturgia;
-    5: removeItemMenuLiturgia;
+  //Fora da faixa nao e caminho alcancavel -- so chegaria por mensagem
+  //forjada de fora --, mas converter cegamente daria enum invalido.
+  if (Msg.WParam < Ord(Low(TAcaoMenuLiturgia))) or
+     (Msg.WParam > Ord(High(TAcaoMenuLiturgia))) then
+    Exit;
+
+  case TAcaoMenuLiturgia(Msg.WParam) of
+    amAdicionar:    adicionaItemLiturgiaEm(FItemMenuLiturgia,
+                                           FMenuLiturgiaAcima);
+    amEditar:       editaItemMenuLiturgia;
+    amAbrir:        abreItemMenuLiturgia(Msg.LParam);
+    amAgendamentos: abreAgendamentosMenuLiturgia;
+    amRemover:      removeItemMenuLiturgia;
   end;
 end;
 
 procedure TfmIndex.menuLitAdicionarClick(Sender: TObject);
 begin
-  menuLitAcaoPedida(1, 0);
+  menuLitAcaoPedida(amAdicionar, 0);
 end;
 
 procedure TfmIndex.menuLitEditarClick(Sender: TObject);
 begin
-  menuLitAcaoPedida(2, 0);
+  menuLitAcaoPedida(amEditar, 0);
 end;
 
 procedure TfmIndex.editaItemMenuLiturgia;
@@ -7206,16 +7245,13 @@ begin
   if (lbLiturgia.Items.IndexOf(item) < 0) then
     Exit;
 
-  //O mesmo caminho do lapis.
-  fIniciando.AppCreateForm(TfLiturgia, fLiturgia);
-  fLiturgia.Caption := 'Alterar Item';
-  fLiturgia.id := item;
-  fLiturgia.ShowModal;
+  //O mesmo caminho do lapis, literalmente a mesma rotina.
+  abreJanelaItemLiturgia(item);
 end;
 
 procedure TfmIndex.menuLitAbrirClick(Sender: TObject);
 begin
-  menuLitAcaoPedida(3, TComponent(Sender).Tag);
+  menuLitAcaoPedida(amAbrir, TComponent(Sender).Tag);
 end;
 
 procedure TfmIndex.abreItemMenuLiturgia(tag: Integer);
@@ -7232,7 +7268,7 @@ end;
 
 procedure TfmIndex.menuLitAgendamentosClick(Sender: TObject);
 begin
-  menuLitAcaoPedida(4, 0);
+  menuLitAcaoPedida(amAgendamentos, 0);
 end;
 
 procedure TfmIndex.abreAgendamentosMenuLiturgia;
@@ -7248,13 +7284,25 @@ begin
   if (categoria = '') then
     Exit;
 
+  //O abrePagina troca a ActivePage, e o OnShow da aba esta ligado no .dfm
+  //-- entao o tsItensAgendadosShow ja roda daqui, com a guarda dele. Chamar
+  //de novo com criterio PROPRIO ('o dataset esta aberto?') podia discordar
+  //dela: os datasets podem ter sido abertos pelo ramo itensagendados do
+  //executaItemLiturgia sem a aba nunca ter sido inicializada.
   abrePagina(tsItensAgendados);
 
-  if not DM.cdsCategoriasItensAgendados.Active then
-    tsItensAgendadosShow(nil);
+  //SO MEXE NO CALENDARIO SE ACHOU A CATEGORIA. Com o Locate falhando, a
+  //aba fica na categoria que ja estava selecionada, e andar com a data dela
+  //seria efeito colateral numa categoria que o operador nao pediu.
+  if not DM.cdsCategoriasItensAgendados.Locate('ID', categoria, []) then
+  begin
+    Application.MessageBox(PChar('Categoria ''' + categoria +
+      ''' não encontrada nos itens agendados!'), TITULO,
+      mb_ok + MB_ICONEXCLAMATION);
+    Exit;
+  end;
 
-  if DM.cdsCategoriasItensAgendados.Locate('ID', categoria, []) then
-    selecionaCategoriaAgendados(nil);
+  selecionaCategoriaAgendados(nil);
 
   //O registro e indexado por categoria E data, entao o calendario tem de
   //apontar para a data daquele dia.
@@ -7264,7 +7312,7 @@ end;
 
 procedure TfmIndex.menuLitRemoverClick(Sender: TObject);
 begin
-  menuLitAcaoPedida(5, 0);
+  menuLitAcaoPedida(amRemover, 0);
 end;
 
 procedure TfmIndex.removeItemMenuLiturgia;
@@ -7294,7 +7342,7 @@ begin
     Exit;
 
   apagaItemLiturgia(item);
-  desenhaLiturgia(True);
+  desenhaLiturgia;
 end;
 
 //Acrescenta um item vizinho do ident dado.
@@ -7308,28 +7356,62 @@ end;
 //e e por isso que a contagem antes e depois e o que diz se entrou.
 procedure TfmIndex.adicionaItemLiturgiaEm(const ident: string; acima: Boolean);
 var
-  antes, destino, novo: Integer;
+  antes: TStringList;
+  dia, destino, novo: Integer;
+  identNovo: string;
 begin
-  antes := lbLiturgia.Items.Count;
-  destino := lbLiturgia.Items.IndexOf(ident);
-
-  if (destino < 0) then
+  if (lbLiturgia.Items.IndexOf(ident) < 0) then
     Exit;
 
-  if not acima then
-    Inc(destino);
-
-  inicioOperacaoLiturgia;
+  //GUARDA O DIA E A LISTA DE IDENTS, não a contagem. O ShowModal abaixo
+  //fica aberto por tempo indeterminado e roda laço de mensagens, então a
+  //API continua sendo atendida: o dia pode trocar, e itens podem entrar e
+  //sair. Contagem não distingue "entrou o meu" de "entrou o de outro".
+  dia := diaLiturgiaAberto;
+  antes := TStringList.Create;
   try
-    fIniciando.AppCreateForm(TfLiturgia, fLiturgia);
-    fLiturgia.Caption := 'Adicionar Item';
-    fLiturgia.id := '';
-    fLiturgia.ShowModal;
+    antes.Assign(lbLiturgia.Items);
 
-    if (lbLiturgia.Items.Count <= antes) then
+    inicioOperacaoLiturgia;
+    try
+      fIniciando.AppCreateForm(TfLiturgia, fLiturgia);
+      fLiturgia.Caption := 'Adicionar Item';
+      fLiturgia.id := '';
+      fLiturgia.ShowModal;
+    finally
+      fimOperacaoLiturgia;
+    end;
+
+    //Trocou de dia enquanto a janela estava aberta: o item foi gravado no
+    //dia que estava aberto na hora, e mover alguma coisa aqui mexeria na
+    //ordem de um dia que ninguém pediu.
+    if (diaLiturgiaAberto <> dia) then
       Exit;
 
-    novo := lbLiturgia.Items.Count - 1;
+    //O item novo é o que NÃO estava na lista de antes. Pelo caminho do
+    //btAddClick ele entra no fim, mas procurar por diferença é o que
+    //continua certo se outro item tiver entrado no intervalo.
+    identNovo := '';
+    for novo := lbLiturgia.Items.Count - 1 downto 0 do
+      if (antes.IndexOf(lbLiturgia.Items[novo]) < 0) then
+      begin
+        identNovo := lbLiturgia.Items[novo];
+        Break;
+      end;
+
+    //Nada entrou: o operador cancelou.
+    if (identNovo = '') then
+      Exit;
+
+    //O destino é recalculado AGORA: a posição do item de referência pode
+    //ter mudado enquanto a janela estava aberta.
+    destino := lbLiturgia.Items.IndexOf(ident);
+
+    if (destino < 0) then
+      Exit;
+
+    if not acima then
+      Inc(destino);
 
     if (destino > novo) then
       destino := novo;
@@ -7340,10 +7422,10 @@ begin
       salvaItensLiturgia;
     end;
   finally
-    fimOperacaoLiturgia;
+    antes.Free;
   end;
 
-  desenhaLiturgia(True);
+  desenhaLiturgia;
 end;
 
 procedure TfmIndex.carregaItemLiturgia(item: string; ordem: integer);
@@ -7644,23 +7726,19 @@ end;
 //SEPARADO DO carregaLiturgia de proposito: o carregaLiturgia
 //POSICIONA o dia e delega; este aqui so repinta o dia que ja esta
 //aberto. E o que permite repintar sem reposicionar nada.
-procedure TfmIndex.desenhaLiturgia(estrutural: Boolean = False);
+procedure TfmIndex.desenhaLiturgia;
 var
   itens: TStringList;
   i, semana: integer;
 begin
   semana := diaLiturgiaAberto;
 
-  //estrutural = True nos caminhos que DESLOCAM A ORDEM (item que acabou de
-  //entrar, mover, apagar, trocar de dia): ali o menu de contexto aberto
-  //passa a falar de outra coisa, e o arraste em curso perde o painel que
-  //estava na mão. O padrão False é para alteração no lugar -- renomear,
-  //cor, marcar concluído.
-  if estrutural then
-  begin
-    fechaMenuLiturgia;
-    cancelaArrasteLiturgia;
-  end;
+  //SEMPRE, e não só quando a ordem muda: esta rotina DESTRÓI E RECRIA todos
+  //os painéis em qualquer caso. O que machuca o menu aberto e o arraste em
+  //curso é o painel deixar de existir, não a posição dele mudar -- então
+  //uma repintura "no lugar", se um dia houver, seria igualmente fatal.
+  fechaMenuLiturgia;
+  cancelaArrasteLiturgia;
 
   garanteUtf8Liturgia;
 
@@ -7724,7 +7802,7 @@ end;
 procedure TfmIndex.carregaLiturgia(semana: Integer);
 begin
   loadCol.Strings.Values['LITURGIA:SEMANA'] := IntToStr(semana);
-  desenhaLiturgia(True);
+  desenhaLiturgia;
 end;
 
 function TfmIndex.IsNumeric(S: string): boolean;
@@ -9507,9 +9585,16 @@ end;
 
 procedure TfmIndex.lit_modItem_bteditClick(Sender: TObject);
 begin
+  abreJanelaItemLiturgia(TPanel(Sender).Parent.Name);
+end;
+
+//Abre a janela de item para edicao. Um lugar so: o lapis e o menu de
+//contexto faziam as mesmas quatro linhas.
+procedure TfmIndex.abreJanelaItemLiturgia(const ident: string);
+begin
   fIniciando.AppCreateForm(TfLiturgia, fLiturgia);
   fLiturgia.Caption := 'Alterar Item';
-  fLiturgia.id := TPanel(Sender).Parent.Name;
+  fLiturgia.id := ident;
   fLiturgia.ShowModal;
 end;
 
@@ -9644,8 +9729,8 @@ end;
 //valor -- era o que o v2LiturgyAbre fazia no fmTransmitir.
 //
 //O PAINEL PODE NAO EXISTIR, e por isso ele e opcional aqui: o item pode
-//pertencer a um dia que nao esta montado na tela. So o ramo da cor precisa
-//dele, e esse so e alcancado a partir da propria lista.
+//pertencer a um dia que nao esta montado na tela. Quem precisa dele e o
+//ramo da cor e a marcacao de concluido do fim, e os dois conferem.
 procedure TfmIndex.executaItemLiturgia(const item: string; tag: Integer);
 var
   Panel: TPanel;
@@ -9809,8 +9894,12 @@ begin
     DM.cdsItensAgendados.Filtered := true;
   end;
 
+  //Assigned, e nao cast duro: o item pode nao estar montado na tela, e aqui
+  //FindComponent devolveria nil. E o mesmo idioma do btApagaLitSelClick e do
+  //litMarcar.
   if (lerParam(item, 'tipo', '', arq_liturgia) <> 'categoria')
-    and (cbMarcarConc.Checked) then
+    and (cbMarcarConc.Checked)
+    and Assigned(FindComponent(item+'_checkb')) then
   begin
     TbsSkinCheckBox(FindComponent(item+'_checkb')).Checked := True;
   end;
@@ -12563,6 +12652,15 @@ var
   i: integer;
   itens: TStringList;
 begin
+  //SEM ARRASTE EM CURSO NAO HA O QUE SOLTAR. Acontece quando a lista e
+  //remontada no meio do gesto: o cancelaArrasteLiturgia ja desfez tudo, o
+  //painel que estava na mao foi destruido, e soltar o botao sobre um
+  //_btmove NOVO cairia aqui -- com o move_panel liberado, a linha de baixo
+  //leria memoria alheia, e a ordem seria recomposta a partir de posicoes
+  //que nao sao as do gesto.
+  if not move then
+    Exit;
+
   if Sender is TbsPngImageView
     then Panel := TPanel(TPanel(Sender).Parent.Parent)
     else Panel := TPanel(TPanel(Sender).Parent);
@@ -12571,7 +12669,10 @@ begin
   Panel.Align := alTop;
   Panel.Color := move_panel.Color;
 
-  move_panel.Free;
+  //Anula junto: o campo e consultado pelo cancelaArrasteLiturgia, e
+  //ponteiro liberado e nao anulado e o que obriga a guarda acima a existir
+  //em dois lugares.
+  FreeAndNil(move_panel);
   panel.DoubleBuffered := False;
   sbLiturgia.DoubleBuffered := False;
 

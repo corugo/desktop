@@ -3334,7 +3334,7 @@ begin
     procedure
     var
       alvo: TComponent;
-      tagOriginal, diaItem: Integer;
+      diaItem: Integer;
     begin
       tipo := fmIndex.lerParam(chave, 'tipo', '', fmIndex.arq_liturgia);
       ehCategoria := (tipo = 'categoria');
