@@ -6611,16 +6611,27 @@ begin
 
       //Arquivo de editor vazio e so cabecalho: nao vira anotacao.
       //
-      //NAO PASSA PELO RichEdit1 (era poeRtfNoEditorAnotacao seguido de
-      //rtfDoEditorAnotacao, so para normalizar). Dois motivos: o conteudo
-      //ja e o que aquele mesmo controle gravou, entao a ida e volta nao
-      //acrescenta nada; e passar por ele DESTROI o texto que esta no
-      //editor, o que prendia esta rotina ao unico ponto de chamada em que
-      //o editor ia ser sobrescrito na linha seguinte. Sem isso ela pode
-      //ser chamada para qualquer dia, que e o que o laco do chamador faz.
+      //PASSA PELO RichEdit1 DE PROPOSITO, e e o unico jeito barato de saber
+      //se o arquivo tem texto de verdade: o rtfDoEditorAnotacao termina com
+      //"se o editor esta visualmente vazio, devolve string vazia", e e ele
+      //que barra o cabecalho sem corpo. Medido numa maquina de verdade, com
+      //os oito .rtf de 146 bytes que uma versao anterior deixou: sem esta
+      //passagem, SETE dias ganham um "notes" de 145 bytes que e so
+      //cabecalho -- e a Avulsa passa a parecer que tem conteudo, porque o
+      //avulsaTemConteudo conta anotacao.
+      //
+      //Decidir isso lendo o RTF daria um parser proprio: a tabela de fontes
+      //e a de cores trazem texto literal ("Tahoma;"), entao "tem caractere
+      //fora de palavra de controle" responde errado.
+      //
+      //CONSEQUENCIA: esta rotina DESTROI o que esta no editor, e por isso so
+      //pode ser chamada antes de a anotacao do dia aberto ser carregada
+      //nele. E o que o LiturgiaCalendarClick faz -- o laco roda, e a linha
+      //seguinte poe no editor a anotacao do dia que esta sendo aberto.
       if (Pos('{\rtf', rtf) = 1) then
       begin
-        gravaAnotacaoDoDia(dia, StringReplace(rtf, #0, '', [rfReplaceAll]));
+        poeRtfNoEditorAnotacao(rtf);
+        gravaAnotacaoDoDia(dia, rtfDoEditorAnotacao);
 
         //CONFERE QUE GRAVOU, e isto nao e zelo: o gravaParamLote ENGOLE
         //toda excecao (ele registra no log e volta normal), entao disco
@@ -6629,7 +6640,10 @@ begin
         //anotacao nao estaria na liturgia E o .rtf nao estaria mais com o
         //nome que a migracao procura -- o texto do usuario ficaria
         //inalcancavel pelo programa.
-        gravou := (anotacaoDoDia(dia) <> '');
+        //Arquivo so com cabecalho nao gera anotacao, e isso NAO e falha:
+        //nao ha o que confirmar, e o .rtf tem de ser posto de lado do mesmo
+        //jeito -- senao a migracao fica presa tentando para sempre.
+        gravou := (Trim(RichEdit1.Text) = '') or (anotacaoDoDia(dia) <> '');
 
         if not gravou then
           gravaLog('migraAnotacaoAntiga(' + IntToStr(dia) + '): gravação ' +
