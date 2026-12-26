@@ -3,7 +3,7 @@ object fLiturgia: TfLiturgia
   Top = 0
   BorderIcons = []
   Caption = 'fLiturgia'
-  ClientHeight = 167
+  ClientHeight = 175
   ClientWidth = 686
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
@@ -20,7 +20,7 @@ object fLiturgia: TfLiturgia
   TextHeight = 13
   object GridPanel2: TGridPanel
     Left = 0
-    Top = 124
+    Top = 132
     Width = 686
     Height = 43
     Align = alBottom
@@ -472,9 +472,9 @@ object fLiturgia: TfLiturgia
     Left = 0
     Top = 29
     Width = 686
-    Height = 95
-    VertScrollBar.Position = 107
+    Height = 103
     Align = alClient
+    AutoScroll = False
     BevelInner = bvNone
     BevelOuter = bvNone
     BorderStyle = bsNone
